@@ -1,0 +1,99 @@
+"""
+api/main.py - MindScan FastAPI backend (Automated Segmentation Evaluator).
+
+Thin HTTP layer over ``braintumor.seg_eval`` (all logic lives there and is
+unit-testable without a server). NEW backend: MindScan previously had no FastAPI
+app; this file introduces one.
+
+Run:
+    pip install fastapi "uvicorn[standard]"      # fastapi is not yet installed
+    uvicorn api.main:app --reload --port 8000
+Docs at http://localhost:8000/docs
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+from typing import Any, Optional, Union, List
+
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel, Field
+
+# make the project importable when uvicorn runs from the repo root
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from braintumor import seg_eval  # noqa: E402
+
+app = FastAPI(
+    title="MindScan Segmentation Evaluator",
+    version="1.0.0",
+    description="Scores predicted masks against clinician-verified ground truth, "
+                "isolates neck/skull-artifact performance, and tracks learning velocity.",
+)
+
+
+# ---------------------------------------------------------------------------
+# Schemas
+# ---------------------------------------------------------------------------
+class SliceMetadata(BaseModel):
+    has_neck_or_skull: bool = Field(False, description="Slice contains neck/lower-skull tissue.")
+    patient_id: str = Field(..., description="Patient / study identifier.")
+    model_used: str = Field(..., description="Segmenter that produced the mask, e.g. 'medsam(compact-blob)'.")
+
+
+# A mask may be a base64-encoded PNG (recommended) or a 2D array of 0/1.
+MaskField = Union[str, List[List[int]]]
+
+
+class EvaluateRequest(BaseModel):
+    predicted_mask: MaskField = Field(..., description="MedSAM/U-Net binary mask (base64 PNG or 2D array).")
+    ground_truth_mask: MaskField = Field(..., description="Clinician brush-corrected mask (base64 PNG or 2D array).")
+    slice_metadata: SliceMetadata
+
+
+class EvaluateResponse(BaseModel):
+    status: str
+    record: dict
+
+
+# ---------------------------------------------------------------------------
+# Routes
+# ---------------------------------------------------------------------------
+@app.post("/api/evaluate-segmentation", response_model=EvaluateResponse,
+          tags=["evaluation"])
+def evaluate_segmentation(req: EvaluateRequest):
+    """Score the predicted mask against the clinician ground truth and log it."""
+    try:
+        record = seg_eval.evaluate_and_log(
+            req.predicted_mask, req.ground_truth_mask,
+            {
+                "has_neck_or_skull": req.slice_metadata.has_neck_or_skull,
+                "patient_id": req.slice_metadata.patient_id,
+                "model_used": req.slice_metadata.model_used,
+            },
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Evaluation failed: {exc}")
+    return {"status": "ok", "record": record}
+
+
+@app.get("/api/segmentation-report", tags=["analytics"])
+def segmentation_report():
+    """Neck/skull vulnerability isolation: mean Dice/IoU and success rate for
+    neck-bearing slices vs. the rest (Compact-Blob robustness)."""
+    return seg_eval.neck_skull_report()
+
+
+@app.get("/api/learning-velocity", tags=["analytics"])
+def learning_velocity(group_by: Optional[str] = "patient_id"):
+    """Step-by-step Dice improvement over time. group_by in
+    {patient_id, model_used, none}."""
+    gb = None if (group_by or "").lower() == "none" else group_by
+    return seg_eval.learning_velocity(gb)
+
+
+@app.get("/health", tags=["ops"])
+def health():
+    return {"status": "healthy", "registry": str(seg_eval.REGISTRY_PATH)}

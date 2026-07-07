@@ -1,0 +1,8 @@
+fastapi
+uvicorn[standard]
+streamlit
+streamlit-drawable-canvas
+numpy
+opencv-python
+Pillow
+requests

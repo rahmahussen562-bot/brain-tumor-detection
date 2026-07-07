@@ -1,0 +1,37 @@
+# --- Environments (required) ---
+.venv/
+my_env/
+env/
+venv/
+__pycache__/
+*.py[cod]
+.git/index.lock
+
+# --- Large data / model artifacts (keep repo source-only) ---
+models/
+Datasets/
+dataset/
+data/
+artifacts/
+_legacy/
+outputs/
+runs/
+*.keras
+*.h5
+*.pth
+*.pt
+*.ckpt
+*.onnx
+*.npy
+*.npz
+
+# --- Notebooks / caches / logs ---
+.ipynb_checkpoints/
+.pytest_cache/
+*.log
+
+# --- OS / editor cruft ---
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

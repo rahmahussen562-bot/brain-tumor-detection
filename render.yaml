@@ -1,0 +1,14 @@
+# Render Blueprint for MindScan (single unified web service).
+# Deploy by pointing Render at this repo; it reads this file automatically.
+services:
+  - type: web
+    name: mindscan
+    runtime: python
+    plan: free            # note: 512 MB RAM; fine for UI + evaluator, not heavy TF inference
+    buildCommand: "pip install -r requirements.txt"
+    startCommand: "bash start.sh"
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.9"
+      - key: MINDSCAN_API
+        value: "http://localhost:8000"
