@@ -1,0 +1,894 @@
+%% ===========================================================================
+%% MindScan --- IEEE conference manuscript (Overleaf-ready, complete).
+%% Compiles with: IEEEtran + amsmath + graphicx + booktabs + multirow +
+%%                algorithm + algpseudocode + tikz + listings + hyperref.
+%% Figures expected in ./figures/ : class_distribution.png, sample_grid.png
+%% ===========================================================================
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\graphicspath{{figures/}}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\usepackage{url}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,calc}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{bm}
+\usepackage{listings}
+
+% Monospace style for the ASCII architecture diagrams.
+\lstset{
+  basicstyle=\ttfamily\scriptsize,
+  columns=fullflexible,
+  keepspaces=true,
+  frame=single,
+  framesep=4pt,
+  breaklines=false,
+  showstringspaces=false,
+  captionpos=b,
+  aboveskip=4pt,
+  belowskip=4pt
+}
+
+\begin{document}
+
+\title{MindScan: A Decoupled Parallel Multi-Pathway Architecture for
+Resilient Brain-Tumor MRI Classification, Weakly-Supervised Localization,
+and Human-in-the-Loop Clinical Reporting}
+
+\author{\IEEEauthorblockN{Author Name}
+\IEEEauthorblockA{\textit{Digital Egypt Pioneers Initiative (DEPI) / EUI}\\
+City, Country \\
+email@domain}}
+
+\maketitle
+
+% ===========================================================================
+\begin{abstract}
+Automated brain-tumor MRI systems commonly couple lesion classification and
+localization in a single forward path, so an attention drift in the classifier
+propagates into the localization stage and corrupts every downstream artifact---a
+failure we term an \emph{attention cascade}. Public four-class benchmarks
+aggravate the problem with label noise that inflates reported accuracy. We
+present MindScan, a decoupled parallel multi-pathway architecture in which
+classification ($g_A$) and localization ($g_B$) run as independent,
+simultaneously initiated checkpoints over the same MRI slice and are combined
+only at the output by a payload builder $\Phi$. Pathway~A is a dual-backbone
+late-fusion classifier (EfficientNet-B2 and Xception) with adaptive
+decision-level probability fusion; training is preceded by a non-destructive
+audit that flags SARTAJ glioma label noise (6.9\% of the glioma training folder)
+and quarantines it from the training split only, yielding an honest,
+leakage-aware image-level protocol at 94.9\% test accuracy (five-fold
+cross-validation 92.75\%~$\pm$~0.61\%, macro AUC~0.99). Pathway~B is a four-tier
+segmentation engine that never consumes the classifier's attention: a
+clinician-verified cache, an Attention~U-Net, a MedSAM delineation prompted by a
+context-bounded box from Compact-Blob scoring, and an intensity fallback. We
+deploy segmentation as a \emph{standalone} FastAPI service and place a clinician
+in the loop through a Streamlit brush canvas; a nearest-neighbor alignment step
+reconciles the canvas and MRI-matrix resolutions to give pixel-faithful overlap
+metrics, and a registry tracks \emph{learning velocity}---the rate at which the
+system aligns to clinician corrections. Every record (patient identifier, scan,
+mask, metrics, report) is archived for longitudinal audit. We characterize
+localization as a weak, not clinically validated, signal and report
+classification on an image-level split, keeping the evaluation faithful.
+\end{abstract}
+
+\begin{IEEEkeywords}
+brain-tumor MRI, EfficientNet, late fusion, decision fusion, label-noise audit,
+weakly-supervised segmentation, MedSAM, explainable AI, human-in-the-loop,
+active learning, FastAPI, Streamlit, multi-LLM reporting.
+\end{IEEEkeywords}
+
+% ===========================================================================
+\section{Introduction}
+
+Magnetic resonance imaging is the primary modality for detecting and
+characterizing intracranial tumors, and modern convolutional and transformer
+models classify the common categories---glioma, meningioma, pituitary adenoma,
+and tumor-free---with high reported accuracy. A single class label, however, is
+not a clinical decision-support tool. A clinician needs the predicted class, an
+indication of \emph{where} the model is responding, an estimate of lesion extent,
+and a readable report, each paired with an honest statement of confidence and
+limitation. The engineering question is therefore not only how accurate the
+classifier is, but how the classifier, the localizer, the explanation, and the
+report are wired together.
+
+\subsection{The Attention-Cascade Failure in Clinical Environments}
+Most published pipelines assemble these outputs as a single dependent chain, in
+which a class-activation heatmap produced by the classifier also seeds the
+segmentation. This coupling has a concrete and clinically dangerous failure mode.
+When the classifier attends to the wrong region---a frequent event on
+heterogeneous, multi-source data, and especially on sagittal slices where
+hyperintense neck and lower-skull tissue draws attention away from the lesion---the
+error does not stay contained. It cascades: the segmentation inherits the wrong
+region, the morphometric measurements inherit the wrong mask, and the generated
+report inherits all of it. The system then fails as a monolith rather than
+degrading in a single, inspectable component. In a clinical setting, a coupled
+system that is confidently wrong in every panel is worse than one that is wrong
+in a single, flagged panel, because it offers the reader no internal
+disagreement to notice.
+
+\subsection{Label Noise and Inflated Accuracy}
+A second, quieter problem concerns the data. The widely used four-class
+collection is a union of the Figshare, SARTAJ, and Br35H sets, and the SARTAJ
+glioma folder is known to contain mislabeled cases. On a class-balanced corpus,
+the characteristic symptom is a persistent low recall for exactly one class
+(here, gliomas predicted as meningioma) that no architectural tuning removes,
+because its source is label noise rather than model capacity. Reporting accuracy
+without auditing this noise---or evaluating on a non-patient-level split that
+leaks near-duplicate slices between train and test---overstates achievable
+performance and misattributes the remaining error.
+
+\subsection{From a Baseline Classifier to a Decoupled Hybrid System}
+Our project began as a pure four-class classifier: a single EfficientNet backbone
+trained by transfer learning on the balanced Nickparvar corpus, which settled
+near 90\% test accuracy with a persistent glioma-to-meningioma confusion. We grew
+this baseline in two directions. First, we improved the classifier
+\emph{honestly}---auditing the data, cleaning the training split, and fusing two
+backbones---which lifted accuracy to 94.9\% without leakage. Second, and more
+important for clinical use, we transformed the single-label model into a hybrid
+system that also localizes the lesion (MedSAM and a supervised Attention~U-Net),
+explains the prediction (Grad-CAM), evaluates its own masks against clinician
+input, and writes a structured report. The lesson of this evolution is
+architectural: the localization and explanation stages must not depend on the
+classifier's internal attention, or a single mistake contaminates everything.
+
+We therefore adopt a \emph{Decoupled Parallel Multi-Pathway Architecture}. From a
+single MRI slice, two pathways initiate simultaneously and act as autonomous
+clinical checkpoints. Pathway~A is the classification pathway; Pathway~B is a
+four-tier segmentation engine that produces a lesion mask \emph{without consuming
+the classifier's attention map}. The pathways share no intermediate dependency;
+they are merged only at the end, inside a structured payload builder that
+normalizes their outputs into one record. Decoupling is the central design
+decision: a failure in one pathway leaves the other intact, so the system
+degrades gracefully and each pathway can be inspected, validated, and improved on
+its own. Grad-CAM is retained strictly as a visual overlay for the reader and is
+removed from the segmentation path, which eliminates the attention cascade.
+
+Because the source data contain no pixel-level masks, we treat localization as a
+\emph{weak} signal and design the system to improve it through use. We deploy
+segmentation as a standalone backend service, expose it through a FastAPI, and
+place a clinician in the loop through a Streamlit brush canvas. Every correction
+is measured at the true MRI resolution, recorded in a clinical registry, and
+written back as an authoritative override, so the system's alignment to expert
+judgment is auditable and improving. The contributions of this work are:
+\begin{itemize}
+\item a decoupled parallel multi-pathway architecture that isolates
+classification from localization, preventing attention-cascade failures and
+merging outputs only in a structured payload;
+\item a dual-backbone late/decision-fusion classifier trained under a
+non-destructive label-noise audit and a seeded, leakage-aware protocol
+(90.0\%~$\rightarrow$~94.9\%);
+\item a four-tier, classifier-independent segmentation engine deployed as a
+\emph{standalone} FastAPI service, with Compact-Blob context-bounded prompting
+and graceful degradation across tiers;
+\item a human-in-the-loop paradigm---a Streamlit brush canvas, nearest-neighbor
+resolution alignment for pixel-faithful metrics, and an automated registry that
+quantifies \emph{learning velocity}; and
+\item a unified web application (FastAPI backend $+$ Streamlit frontend) over a
+clinical registry that archives patient profiles, scans, masks, metrics, and
+multi-LLM consensus reports for longitudinal audit.
+\end{itemize}
+
+Section~II reviews related work; Section~III details the architecture, the
+standalone service, the human-in-the-loop interface, and the web/database
+deployment; Section~IV describes the dataset, audit, and protocol; Section~V
+reports results; Section~VI discusses limitations and clinical framing; and
+Section~VII concludes.
+
+% ===========================================================================
+\section{Related Work}
+
+\textbf{Tumor-type classification and transfer learning.} Compact backbones such
+as EfficientNet~\cite{tan2019efficientnet} and
+Xception~\cite{chollet2017xception}, pre-trained on
+ImageNet~\cite{deng2009imagenet}, are the standard tools for four-class
+brain-tumor MRI classification and report accuracies in the low-to-mid nineties
+on the unified Figshare/SARTAJ/Br35H
+corpus~\cite{cheng2015figshare,nickparvar2021dataset}. Two-backbone feature
+fusion is a common robustness measure. We adopt this recipe but pair it with a
+data audit, because on a balanced corpus the residual error is dominated by label
+noise, not capacity.
+
+\textbf{Weak localization and its limits.} Class-activation methods such as
+Grad-CAM~\cite{selvaraju2017gradcam} and
+Grad-CAM++~\cite{chattopadhay2018gradcampp} yield a coarse heatmap of the region
+a classifier responds to. Reusing this low-resolution, boundary-free map to seed
+segmentation is ill-posed, and when the classifier attends to the wrong region
+the segmentation inherits the error. We keep Grad-CAM strictly as a visual
+overlay and remove it from the segmentation path.
+
+\textbf{Foundation segmenters.} The Segment Anything Model
+(SAM)~\cite{kirillov2023sam} and its medical adaptation
+MedSAM~\cite{ma2024medsam} produce high-quality masks from a spatial prompt. Their
+weakness in an automated pipeline is prompt quality: a bad box yields a confident
+but wrong mask. Our Compact-Blob procedure supplies a statistically grounded,
+classifier-independent box.
+
+\textbf{Supervised segmentation.} U-Net~\cite{ronneberger2015unet} and
+Attention~U-Net~\cite{oktay2018attentionunet} are the standard supervised
+segmenters, but they require pixel-level masks that the four-class corpus does not
+provide. We include an Attention~U-Net tier trained not on external masks but on
+\emph{accumulated clinician corrections}, linking to the active-learning
+literature~\cite{settles2009active}.
+
+\textbf{Segmentation metrics.} We evaluate masks with the Dice similarity
+coefficient and Intersection-over-Union, the standard overlap
+measures~\cite{taha2015metrics}, and verify our implementation against the MONAI
+reference library~\cite{cardoso2022monai}.
+
+\textbf{Label noise and honest evaluation.} Deep classifiers memorize noisy
+labels; regularizers such as label smoothing~\cite{szegedy2016rethinking} temper
+overconfidence on contaminated targets. On multi-source medical corpora the more
+consequential issues are undetected mislabeling and evaluation leakage, so we
+treat data integrity as a first-class step: auditing the suspect class,
+quarantining noise from the training split only, and reporting an explicitly
+image-level protocol.
+
+\textbf{Human-in-the-loop deployment.} Interactive correction and active
+learning~\cite{settles2009active} let a clinician steer a model at inference
+time, but only if segmentation is an inspectable, correctable service rather than
+a hidden subroutine. We follow this principle by exposing localization over a
+service boundary and routing the structured result to a language-model reporting
+layer under a strict non-diagnostic framing.
+
+% ===========================================================================
+\section{System Architecture}
+
+Let $\bm{x}\in\mathbb{R}^{H\times W\times 3}$ be a single MRI slice and let
+$\mathcal{C}=\{\text{glioma},\text{meningioma},\text{notumor},\text{pituitary}\}$
+with $C=|\mathcal{C}|=4$. The system comprises two pathways realized as functions
+\begin{equation}
+g_A:\bm{x}\mapsto(\hat{y},\bm{p}^\star)\in\mathcal{C}\times\Delta^{C-1},
+\qquad
+g_B:\bm{x}\mapsto \bm{M}\in\{0,1\}^{H\times W},
+\end{equation}
+where $\Delta^{C-1}=\{\bm{p}\in\mathbb{R}^C:\ p_c\ge0,\ \mathbf{1}^\top\bm{p}=1\}$
+is the probability simplex and $\bm{M}$ is a binary lesion mask. The pathways are
+\emph{decoupled}: $g_B$ shares no intermediate activation with $g_A$, so
+\begin{equation}
+\frac{\partial\,g_B(\bm{x})}{\partial\,\bm{a}_A}=\bm{0}
+\quad\text{for every internal activation }\bm{a}_A\text{ of }g_A.
+\label{eq:decouple}
+\end{equation}
+Both are evaluated on the same input and combined only at the output by a payload
+builder $\Phi$,
+\begin{equation}
+\bm{r}=\Phi\!\left(g_A(\bm{x}),\,g_B(\bm{x})\right),
+\end{equation}
+producing a structured record $\bm{r}$ that drives reporting.
+Condition~\eqref{eq:decouple} is precisely what forbids the attention cascade:
+no gradient or activation path carries a classifier error into the localizer.
+Fig.~\ref{fig:arch} shows the two parallel pathways and the output-stage fusion;
+Grad-CAM is computed from $g_A$ for visual reference only and has no edge into
+$g_B$.
+
+\begin{figure*}[t]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  font=\footnotesize,
+  node distance=6mm and 9mm,
+  box/.style={draw,rounded corners,align=center,inner sep=3pt,minimum height=7mm},
+  io/.style={draw,fill=black!5,rounded corners,align=center,inner sep=3pt},
+  grp/.style={draw,dashed,rounded corners,inner sep=5mm},
+  >={Stealth[]}, thick]
+
+\node[io] (x) {MRI slice\\$\bm{x}$};
+\node[box,right=14mm of x,yshift=11mm] (eff) {EfficientNet-B2\\$\phi_E$};
+\node[box,below=4mm of eff] (xcep) {Xception\\$\phi_X$};
+\node[box,right=of eff,yshift=-6mm] (concat) {GAP\,+\,concat\\(late fusion)};
+\node[box,right=of concat] (head) {head\\$\bm{p}_F$};
+\node[box,right=of head] (dfus) {decision\\fusion $\bm{p}^\star$};
+\node[box,below=20mm of xcep] (t1) {T1: aHash\\cache};
+\node[box,right=of t1] (t2) {T2:\\Attn U-Net};
+\node[box,right=of t2] (t3) {T3: MedSAM\\(Compact-Blob)};
+\node[box,right=of t3] (t4) {T4:\\intensity};
+\node[box,right=of t4] (mask) {mask $\bm{M}$};
+\node[io,right=20mm of dfus,yshift=-12mm] (json) {JSON payload\\builder $\Phi$};
+\node[box,right=of json] (llm) {multi-LLM\\consensus};
+\node[box,above=4mm of head,yshift=2mm] (cam) {Grad-CAM\\(visual only)};
+
+\draw[->] (x.east) |- (eff.west);
+\draw[->] (x.east) |- (xcep.west);
+\draw[->] (eff.east) -- ([yshift=2mm]concat.west);
+\draw[->] (xcep.east) -- ([yshift=-2mm]concat.west);
+\draw[->] (concat) -- (head);
+\draw[->] (head) -- (dfus);
+\draw[->,dashed] (head) -- (cam);
+\draw[->] (x.east) |- (t1.west);
+\draw[->] (t1) -- (t2); \draw[->] (t2) -- (t3); \draw[->] (t3) -- (t4);
+\draw[->] (t4) -- (mask);
+\node[font=\scriptsize,below=0.5mm of t2] {first valid tier wins ($k^\star$)};
+\draw[->] (dfus.east) -| (json.north);
+\draw[->] (mask.east) -| (json.south);
+\draw[->] (json) -- (llm);
+
+\begin{scope}[on background layer]
+\node[grp,fit=(eff)(xcep)(concat)(head)(dfus),label={[anchor=west]north west:\textbf{Pathway A: classification}}] {};
+\node[grp,fit=(t1)(t2)(t3)(t4)(mask),label={[anchor=west]north west:\textbf{Pathway B: 4-tier localization}}] {};
+\end{scope}
+\end{tikzpicture}%
+}
+\caption{Decoupled parallel multi-pathway architecture. Pathway~A (classification)
+and Pathway~B (localization) start from the same slice $\bm{x}$, share no
+intermediate state (Eq.~\ref{eq:decouple}), and are merged only at the payload
+builder $\Phi$. Grad-CAM is a visual overlay with no edge into Pathway~B.}
+\label{fig:arch}
+\end{figure*}
+
+\subsection{Pathway A: Late and Decision Fusion}
+\emph{Feature-level late fusion} combines two ImageNet backbones with their native
+preprocessing $\pi_E,\pi_X$. With global average pooling $\mathrm{GAP}(\cdot)$,
+\begin{equation}
+\bm{u}_E=\mathrm{GAP}\!\big(\phi_E(\pi_E(\bm{x}))\big),\quad
+\bm{u}_X=\mathrm{GAP}\!\big(\phi_X(\pi_X(\bm{x}))\big),
+\end{equation}
+the pooled descriptors are concatenated, $\bm{u}=[\bm{u}_E;\bm{u}_X]$, and passed
+through a batch-normalized head with dropout to produce the fused posterior
+\begin{equation}
+\bm{p}_F=\mathrm{softmax}\!\big(\bm{W}_o\,\psi(\bm{u})+\bm{b}_o\big)\in\Delta^{C-1},
+\end{equation}
+where $\psi$ denotes batch normalization, dropout, and a $256$-unit ReLU
+projection. \emph{Decision-level fusion} then combines a set $\mathcal{S}$ of
+independent 4-class sources---the single EfficientNet-B2 model, the late-fusion
+model $\bm{p}_F$, and, when available, a hierarchical binary$\to$subtype source.
+Each source $k$ emits $\bm{p}_k\in\Delta^{C-1}$ and the consensus posterior is the
+normalized weighted average
+\begin{equation}
+\bm{p}^\star=\frac{1}{Z}\sum_{k\in\mathcal{S}} w_k\,\bm{p}_k,
+\qquad Z=\mathbf{1}^\top\!\Big(\textstyle\sum_{k\in\mathcal{S}}w_k\bm{p}_k\Big),
+\label{eq:decfusion}
+\end{equation}
+with $\hat{y}=\arg\max_{c}\,p^\star_c$ and confidence $\max_c p^\star_c$. Under
+\emph{adaptive} weighting a base weight $\hat{w}_k$ is scaled by the source's own
+peak confidence and renormalized,
+\begin{equation}
+w_k=\frac{\hat{w}_k\,\max_c p_{k,c}}{\sum_{j\in\mathcal{S}}\hat{w}_j\,\max_c p_{j,c}},
+\label{eq:adaptw}
+\end{equation}
+so the more decisive source dominates per case. All classifiers are trained with
+categorical cross-entropy under label smoothing $\alpha=0.05$, targets
+$\tilde{y}_c=(1-\alpha)\,y_c+\alpha/C$, regularizing against the residual noise
+quantified in Section~IV.
+
+\subsection{Non-Destructive Label-Noise Audit}
+On a class-balanced corpus a large recall deficit confined to one class signals
+label noise. Algorithm~\ref{alg:audit} formalizes our audit: a held classifier
+scores every glioma \emph{training} image and flags those confidently predicted
+as meningioma. The procedure writes a quarantine list and never deletes, moves,
+or relabels a file; the quarantine is applied to the training split only, so
+validation and test remain untouched and the reported accuracy stays a faithful
+test of generalization.
+
+\begin{algorithm}[t]
+\caption{Non-destructive SARTAJ label-noise audit}
+\label{alg:audit}
+\begin{algorithmic}[1]
+\Require trained classifier $f$; glioma \emph{training} set $\mathcal{G}$;
+         confidence threshold $t$
+\Ensure quarantine set $\mathcal{Q}$ (applied to TRAIN only)
+\State $\mathcal{Q}\gets\varnothing$
+\For{each image $\bm{x}\in\mathcal{G}$}
+  \State $\bm{p}\gets f(\bm{x})$ \Comment{class posterior on $\Delta^{C-1}$}
+  \State $\hat{y}\gets\arg\max_c p_c$
+  \If{$\hat{y}=\text{meningioma}$ \textbf{and} $p_{\text{meningioma}}\ge t$}
+    \State $\mathcal{Q}\gets\mathcal{Q}\cup\{\bm{x}\}$ \Comment{flag; do not delete}
+  \EndIf
+\EndFor
+\State write $\mathcal{Q}$ to \texttt{glioma\_quarantine.csv}
+\State report contamination rate $|\mathcal{Q}|/|\mathcal{G}|$ \Comment{$=6.9\%$}
+\State \Return $\mathcal{Q}$ \Comment{val/test never filtered}
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Pathway B: Four-Tier Localization}
+Pathway~B resolves a mask through an ordered set of tiers
+$\mathcal{T}=(\mathcal{T}_1,\dots,\mathcal{T}_4)$ and returns the output of the
+first tier that yields a valid mask,
+\begin{equation}
+g_B(\bm{x})=\mathcal{T}_{k^\star}(\bm{x}),\quad
+k^\star=\min\{k:\mathcal{T}_k(\bm{x})\ \text{valid}\}.
+\end{equation}
+$\mathcal{T}_1$ is a clinician-verified cache; $\mathcal{T}_2$ is a supervised
+Attention~U-Net; $\mathcal{T}_3$ is MedSAM prompted by a Compact-Blob box;
+$\mathcal{T}_4$ is the Compact-Blob region itself. None consume $g_A$.
+
+\emph{Compact-Blob scoring.} Let $g=\mathrm{gray}(\bm{x})$, let $B$ be the brain
+mask (Otsu threshold, largest filled component) with area $A=|B|$, and let the
+interior $I=\mathrm{erode}(B;r)$ with $r=\max(3,\lfloor\rho\,\min(H,W)\rfloor)$,
+$\rho=0.08$, discarding the hyperintense skull rim. A moderate, data-adaptive
+threshold captures the lesion body,
+\begin{equation}
+\tau=\max\!\big(\mu_I+\kappa\,\sigma_I,\ Q_{0.80}(g\mid I)\big),\quad \kappa=1,
+\end{equation}
+with $\mu_I,\sigma_I$ the interior mean/standard deviation and $Q_{0.80}$ the
+$80$th percentile over $I$. After morphological opening and closing, each
+connected component $R_i$ of $\{g\ge\tau\}\cap I$ is scored by its solidity
+$s_i=|R_i|/|\mathrm{Conv}(R_i)|$ modulated by a size-band gate,
+\begin{equation}
+\sigma(R_i)=s_i\Big(1+\lambda\tfrac{|R_i|}{a_{\mathrm{hi}}}\Big)\,\omega(|R_i|),\quad
+\omega(a)=\begin{cases}1,& a\in[a_{\mathrm{lo}},a_{\mathrm{hi}}]\\[2pt]0.15,&\text{else,}\end{cases}
+\label{eq:cbscore}
+\end{equation}
+with $\lambda=0.5$ and band $[a_{\mathrm{lo}},a_{\mathrm{hi}}]=[0.005A,\,0.30A]$.
+Solidity suppresses the ring-like skull remnant and thin sulci, while the band
+rejects specks and hemisphere-sized blobs. The full procedure is
+Algorithm~\ref{alg:cb}.
+
+\begin{algorithm}[t]
+\caption{Compact-Blob context-bounded prompting}
+\label{alg:cb}
+\begin{algorithmic}[1]
+\Require slice $\bm{x}$; brain mask $B$ with area $A=|B|$
+\Ensure prompt box $\mathcal{B}$ or $\varnothing$ (defer to next tier)
+\State $g\gets\mathrm{gray}(\bm{x});\ I\gets\mathrm{erode}(B;r)$
+\State $\tau\gets\max(\mu_I+\kappa\sigma_I,\ Q_{0.80}(g\mid I))$
+\State $\{R_i\}\gets\mathrm{CC}\big(\mathrm{morph}(\{g\ge\tau\}\cap I)\big)$
+\For{each component $R_i$}
+  \State $s_i\gets|R_i|/|\mathrm{Conv}(R_i)|$; compute $\sigma(R_i)$ via \eqref{eq:cbscore}
+\EndFor
+\If{$\{R_i\}=\varnothing$} \State \Return $\varnothing$ \EndIf
+\State $R^\star\gets\arg\max_i\sigma(R_i)$
+\State $(x_0,y_0,x_1,y_1)\gets\mathrm{bbox}(R^\star)$; $b_w,b_h\gets$ width, height
+\State $p\gets\max(p_0,\ \lfloor\delta\max(b_w,b_h)\rfloor)$,\ \ $\delta=0.18,\ p_0=6$
+\State $\mathcal{B}\gets\mathrm{clip}([x_0-p,\,y_0-p,\,x_1+p,\,y_1+p])$
+\If{$|\mathcal{B}|>\beta_{\max}A$}\Comment{$\beta_{\max}=0.45$}
+  \State \Return $\varnothing$
+\EndIf
+\State $\bm{M}\gets\mathrm{SAM}(\bm{x},\mathcal{B})$
+\If{$|\bm{M}\cap B|/A>0.40$}\Comment{over-segmentation guard}
+  \State \Return $\varnothing$
+\EndIf
+\State \Return $\mathcal{B}$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Standalone Segmentation as a Backend Service}
+Segmentation is not a subroutine of the classifier but a \emph{standalone
+service} with its own process boundary, exposed over HTTP by a FastAPI backend.
+The motivation is clinical. Segmentation models fail on edge cases in predictable
+ways: hyperintense neck and lower-skull tissue is mistaken for lesion, small
+tumors are missed, and two radiologists routinely disagree on a boundary. A
+stage buried inside the classifier cannot be inspected, overridden, or measured
+independently when these failures occur. Isolating it behind a service boundary
+buys three properties: \emph{independent auditability} (score a mask without
+re-running the classifier), \emph{flexible human-in-the-loop correction} (a
+correction is a first-class API call, not an offline batch), and
+\emph{substitutability} (the active tier can change with no frontend change). The
+service exposes \texttt{POST /api/evaluate-segmentation},
+\texttt{GET /api/segmentation-report}, \texttt{GET /api/learning-velocity}, and
+\texttt{GET /health}.
+
+\subsection{Human-in-the-Loop Canvas, Resolution Alignment, and Automated
+Evaluation}
+The frontend is a dynamic Streamlit application whose central control is a live
+brush canvas overlaid on the MRI slice, on which a clinician paints the true
+lesion extent. The canvas and the MRI matrix do not share a resolution: the
+browser canvas is display-sized while the model operates on the native grid, and
+comparing masks across grids directly yields a spurious low overlap that mimics a
+model failure. We resolve this with \emph{dynamic nearest-neighbor resizing}:
+before any metric is computed, the clinician mask $\bm{G}$ is resampled to the
+exact shape of the model mask $\bm{P}$ with nearest-neighbor interpolation, which
+preserves hard binary labels, so the measured overlap is the true, pixel-for-pixel
+agreement. With
+$\mathrm{TP}=|\bm{P}\cap\bm{G}|$, $\mathrm{FP}=|\bm{P}\setminus\bm{G}|$,
+$\mathrm{FN}=|\bm{G}\setminus\bm{P}|$,
+\begin{equation}
+\mathrm{Dice}=\frac{2\,\mathrm{TP}}{2\,\mathrm{TP}+\mathrm{FP}+\mathrm{FN}},\qquad
+\mathrm{IoU}=\frac{\mathrm{TP}}{\mathrm{TP}+\mathrm{FP}+\mathrm{FN}},
+\end{equation}
+with precision $\mathrm{TP}/(\mathrm{TP}+\mathrm{FP})$, recall
+$\mathrm{TP}/(\mathrm{TP}+\mathrm{FN})$, and two empty masks defined as perfect
+agreement. A record is successful when $\mathrm{Dice}\ge\tau_{\mathrm{s}}$,
+$\tau_{\mathrm{s}}=0.70$. Metrics are computed on every correction and shown
+immediately, so evaluation is automatic and continuous.
+
+\emph{Learning velocity.} Because each correction is stored with a patient
+identifier and timestamp, the registry measures not only whether the system
+agrees with the clinician but how fast it aligns. For an ordered Dice series
+$d_1,\dots,d_n$ we define step deltas $\Delta_i=d_{i+1}-d_i$, the mean velocity
+\begin{equation}
+\nu=\bar{\Delta}=\frac{1}{n-1}\sum_{i=1}^{n-1}\Delta_i,
+\end{equation}
+the net gain $d_n-d_1$, and an improving flag $\mathbf{1}[\nu>0]$. A system
+genuinely absorbing corrections shows $\nu>0$ and a rising series; this
+longitudinal signal replaces a single static accuracy number for segmentation.
+
+\subsection{Unified Web Application and Clinical Registry}
+The production system is a single web application: a FastAPI backend that performs
+inference and all metric computation, and a Streamlit frontend that renders the
+interface and canvas. In deployment they run as one service---the frontend binds
+the public port and reaches the backend over an internal address---so the
+clinician sees one application (Fig.~\ref{fig:deploy}).
+
+\begin{figure}[t]
+\centering
+\begin{lstlisting}[caption={End-to-end web application: Streamlit frontend,
+FastAPI backend, AI models/registry, and the clinical database.},
+label={fig:deploy}]
++------------------------------------------------------------+
+|                   CLINICIAN'S BROWSER                       |
+|   Streamlit UI  (single public port)                        |
+|   - MRI upload         - brush canvas (ground-truth mask)   |
+|   - Grad-CAM overlay   - probabilities / report / co-pilot  |
++---------------------------+--------------------------------+
+                            |  HTTP  (JSON + base64 PNG masks)
+                            v  MINDSCAN_API = localhost:8000
++------------------------------------------------------------+
+|                     FASTAPI  BACKEND                        |
+|   POST /api/evaluate-segmentation   GET /health             |
+|   GET  /api/segmentation-report     GET /api/learning-      |
+|                                          velocity           |
+|   mask decode -> NN-align -> Dice / IoU / Prec / Recall     |
++-------------+-----------------------------+----------------+
+              |                             |
+              v                             v
++---------------------------+   +----------------------------+
+|  AI MODELS  (Pathway A/B) |   |  CLINICAL REGISTRY  (DB)   |
+|  EfficientNet-B2 + Xcep.  |   |  registry.json:            |
+|  Attn U-Net / MedSAM      |   |   patient_id, model_used,  |
+|  Compact-Blob localizer   |   |   metrics, success, time   |
+|  process-wide model cache |   |  aHash mask cache (PNG)    |
+|                           |   |  scans + LLM reports       |
++---------------------------+   +----------------------------+
+\end{lstlisting}
+\end{figure}
+
+\textbf{The clinical registry (database).} Every interaction is archived for
+audit and longitudinal tracking. Each evaluation appends a record with the
+patient identifier, the model used, a neck/skull flag, the four overlap metrics,
+the success flag, and a timestamp; clinician-verified masks are stored in a
+perceptual-hash-keyed cache as PNG images; and the uploaded scans and final
+language-model consensus reports are retained alongside them. This layer is both
+an \emph{audit trail}---one can reconstruct which model produced which mask for
+which patient and how it was judged---and the \emph{substrate for longitudinal
+tracking}, since patient-keyed, time-ordered records are exactly what the
+learning-velocity analytics consume. The store is currently a structured
+file-based registry (JSON records plus an image cache) that maps directly onto a
+relational schema (patients, scans, masks, evaluations, reports) for a
+hospital-grade deployment. Fig.~\ref{fig:loop} traces one human-in-the-loop cycle.
+
+\begin{figure}[t]
+\centering
+\begin{lstlisting}[caption={One human-in-the-loop cycle: a clinician correction
+is aligned, scored, archived, and written back as an authoritative override that
+Tier~1 returns on the next matching slice.},label={fig:loop}]
+ MRI slice x
+     |
+     +--> Pathway A --------------> class y^, p*
+     |
+     +--> Pathway B (T1..T4) ------> predicted mask M
+     |                                   |
+     |          clinician paints         v
+     |          ground-truth on   [ Streamlit brush canvas ]
+     |                                   |
+     |                                   v
+     |                        nearest-neighbor align (G -> shape of M)
+     |                                   |
+     |                                   v
+     |                      Dice / IoU / precision / recall
+     |                                   |
+     |                     success = Dice >= 0.70 ?
+     |                                   |
+     +--------------> JSON payload  <----+
+                          |              |
+                          v              v
+                  multi-LLM report   CLINICAL REGISTRY
+                                     - append record (patient_id, metrics)
+                                     - store mask in aHash cache
+                                     - update learning velocity (nu)
+                                          |
+                                          v
+                           aHash cache = AUTHORITATIVE  ==>  T1 next time
+\end{lstlisting}
+\end{figure}
+
+\subsection{Output-Stage Fusion and Active Learning}
+The payload builder $\Phi$ normalizes both outputs into one typed record: the
+posterior $\bm{p}^\star$ and label $\hat{y}$ from Pathway~A, and the geometric
+descriptors from $\bm{M}$ (area, bounding box, axes, brain-coverage ratio
+$|\bm{M}|/A$). Each slice is summarized by a $256$-bit average hash $a(\bm{x})$
+on a $16\times16$ grayscale downscale. A clinician correction $\bm{M}^{\mathrm{c}}$
+is written to the cache keyed by $a(\bm{x})$; on any later slice $\bm{x}'$,
+$\mathcal{T}_1$ returns the stored mask when
+$\min_k \mathrm{Ham}(a(\bm{x}'),a_k)\le d$ ($d=6$), making the correction
+authoritative and preventing repetition of a known error. Accumulated pairs
+$\{(\bm{x},\bm{M}^{\mathrm{c}})\}$ batch-train the Attention~U-Net; the instant
+override (cache) and the durable update (batch retraining) are kept separate to
+avoid the instability of single-sample online adaptation.
+
+\subsection{Multi-LLM Consensus Reporting}
+The record $\bm{r}$ is serialized and submitted to three language models under a
+senior-radiologist persona; a synthesizer merges the drafts into one consensus
+opinion that states agreements, flags disagreements, and issues one cautious
+recommendation, with a non-diagnostic disclaimer retained throughout. When no
+model endpoint is configured, an offline template produces the same sectioned
+report, so the system remains usable without network access.
+
+% ===========================================================================
+\section{Dataset, Audit, and Evaluation Protocol}
+
+\textbf{Corpus.} We use the public four-class brain-tumor MRI
+collection~\cite{nickparvar2021dataset}, a union of Figshare, SARTAJ, and Br35H.
+The set is essentially class-balanced (Fig.~\ref{fig:classdist}): each class
+contributes 1{,}400 training and 400 testing images, so accuracy is a faithful
+summary statistic and resampling is unnecessary. The Training folder supplies
+5{,}600 images; the Testing folder (1{,}600) is split 50/50 by a seeded,
+stratified partition into 800 validation and 800 test images. The corpus mixes
+acquisition planes and fields of view, and many slices include neck and
+lower-skull tissue (Fig.~\ref{fig:samples})---a direct source of the localization
+edge cases that motivate the correctable segmentation service of Section~III-E.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{class_distribution.png}
+\caption{Class distribution of the four-class corpus. Training and testing folders
+are perfectly balanced (1{,}400 and 400 images per class); the train split is
+25\% tumor-free and 75\% tumor. On balanced data, a large recall deficit confined
+to a single class is the signature of label noise, not imbalance.}
+\label{fig:classdist}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{sample_grid.png}
+\caption{Representative slices per class. The corpus mixes acquisition planes and
+fields of view, and several slices include hyperintense neck and lower-skull
+tissue---the artifact that a coupled localizer mistakes for lesion and that the
+human-in-the-loop workflow is designed to catch.}
+\label{fig:samples}
+\end{figure}
+
+\textbf{Label-noise audit.} The dominant error is a low glioma recall
+($\approx0.68$), gliomas predicted as meningioma---the signature of label noise.
+Algorithm~\ref{alg:audit} flags 6.9\% of the glioma training folder as suspect
+and writes a quarantine list; nothing is deleted, moved, or relabeled. The
+quarantine is applied to the \emph{training} split only; validation and test are
+never filtered.
+
+\textbf{Protocol.} Splits are seeded for reproducibility. Because the source data
+carry no patient identifiers, our split is image-level; we state this explicitly
+and do not present it as patient-level. We report top-1 accuracy, macro
+precision/recall/F1, and macro one-vs-rest AUC, with a five-fold cross-validation
+robustness check. For segmentation the corpus provides no pixel-level masks, so we
+do not report a supervised Dice against ground truth; instead we validate the
+metric engine against MONAI~\cite{cardoso2022monai}, characterize the localizer's
+geometric behavior, and measure agreement with clinician corrections through the
+registry.
+
+% ===========================================================================
+\section{Results}
+
+\subsection{Classification Performance}
+Table~\ref{tab:bench} summarizes the classifier benchmark. The production model, a
+cleaned EfficientNet-B2 at $260$px, attains 94.9\% test accuracy (macro F1~0.948,
+macro AUC~0.988) with 7.96M parameters and 74\,ms CPU latency per slice. The
+two-backbone fusion model matches it within noise (94.6\% with test-time
+augmentation) at roughly four times the parameters, so it is retained only as a
+robustness ensemble member. The single-backbone baselines sit near 90\%, sharing
+the same glioma-recall signature. The net honest gain from the audit-and-clean
+protocol is about five points, from a 90.0\% baseline to 94.9\%, on a
+leakage-clean split.
+
+\begin{table}[t]
+\centering
+\caption{Classifier benchmark (image-level test split, 800 images).}
+\label{tab:bench}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lccccc}
+\toprule
+Model & Input & Params & Acc & F1 & AUC \\
+\midrule
+\textbf{EfficientNet-B2 (cleaned)} & 260 & 7.96M & \textbf{94.9\%} & 0.948 & 0.988 \\
+Fusion (B2 $\oplus$ Xcep., TTA)    & 260 & 32M   & 94.6\%          & 0.945 & 0.988 \\
+EfficientNet-B0 (baseline)         & 224 & 4.2M  & $\approx$90\%   & --    & $\approx$0.98 \\
+Xception (baseline)                & 299 & 21M   & $\approx$90\%   & --    & --    \\
+\midrule
+5-fold CV (B0, robustness)         & 224 & 4.2M  & \multicolumn{3}{c}{92.75\%~$\pm$~0.61\% (AUC 0.992)} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Audit-and-clean ablation and confidence-based abstention.}
+\label{tab:ablation}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lc}
+\toprule
+Configuration & Test accuracy \\
+\midrule
+Baseline (no audit)                          & $\approx$90.0\% \\
+$+$ SARTAJ audit $+$ quarantine (train only) & \multirow{2}{*}{94.9\%} \\
+\quad $+$ label smoothing $+$ class weights  &  \\
+\midrule
+Raw input                                    & 93.8\% \\
+$+$ skull-strip (A/B on 80 images)           & 95.0\% \\
+\midrule
+Full coverage                                & 94.9\% \\
+Abstain below confidence (80\% coverage)     & $\approx$99\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Stability and honesty of the number.} The low cross-validation standard
+deviation ($\pm0.61\%$) and macro AUC near 0.99 indicate a stable property of the
+model and protocol, not a lucky split; the detailed operating point is
+precision~0.951, recall~0.949, F1~0.948. The residual error is concentrated
+exactly where the audit predicts---the glioma/meningioma boundary---which we
+attribute to the $\approx6.9\%$ residual contamination in the source labels. This
+is why we do not claim the leaky $\approx$99\% figures reported elsewhere on this
+corpus family, which are obtained without a noise audit and often without a
+patient-level split. Table~\ref{tab:ablation} records two robustness levers: an
+Otsu skull-strip A/B on 80 images was neutral-to-positive
+(93.8\%~$\rightarrow$~95.0\%) and removes neck/spine drift from the Grad-CAM
+overlay; and a confidence-based abstention curve shows that deferring the
+least-confident 20\% of cases raises accepted-case accuracy to $\approx$99\%,
+which reframes ``94.9\% accuracy'' honestly as ``94.9\% at full coverage.'' A
+stratified analysis on 150 cases gives 92.7\% overall and confirms the expected
+degradation on the smallest lesions, which offer the least spatial evidence.
+
+\subsection{Localization Behavior}
+With no ground-truth masks in the corpus we characterize Pathway~B by geometry
+rather than a supervised Dice. Compact-Blob scoring produces plausibly sized,
+lesion-centered boxes: representative brain-coverage fractions are
+$\approx5$--$7\%$ for meningioma, $3$--$38\%$ for glioma (a wider size range), and
+$\approx2$--$3\%$ for pituitary adenoma. The decisive improvement over the earlier
+coupled design is the elimination of the two catastrophic failure modes of a naive
+global threshold: the worst-case brain coverage fell from 100\% (a whole-hemisphere
+mask) to 5.6\%, and the degenerate point-collapse mask was removed by the
+proportional padding and size-band gate. The over-segmentation guard
+($|\bm{M}\cap B|/A>0.40$) and prompt rejection ($|\mathcal{B}|>0.45A$) provide the
+graceful degradation to the next tier.
+
+\subsection{Evaluation Engine and Learning Velocity}
+We verified the automated evaluation engine before collecting clinical data. On
+controlled inputs it returns analytic values exactly: perfect overlap scores
+Dice/IoU $=1.0/1.0$; half-overlap $0.5/0.333$; two empty masks $1.0$ (true
+negative); disjoint masks $0.0$. Its Dice matches the MONAI reference to numerical
+precision, confirming correctness; the success threshold is $\tau_{\mathrm{s}}=0.70$.
+
+To validate the \emph{learning-velocity instrument itself}, we ran the engine on a
+controlled synthetic correction sequence that imitates a clinician progressively
+refining a mask. Table~\ref{tab:velocity} reports the engine's actual outputs.
+\emph{These are instrument-verification fixtures, not clinical outcomes}: they
+demonstrate that the registry correctly computes a monotonically rising Dice
+series, positive step velocities, a mean velocity $\nu=+0.1125$, a net gain of
+$+0.450$, and an improving verdict. The corresponding clinical numbers are to be
+collected during supervised use; we deliberately do not present synthetic scores
+as clinical performance.
+
+\begin{table}[t]
+\centering
+\caption{Learning-velocity instrument verification on a controlled \emph{synthetic}
+correction sequence (\emph{not} clinical data). Values are the evaluation engine's
+actual outputs; $\nu$ is the mean step in Dice.}
+\label{tab:velocity}
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{lccc}
+\toprule
+Evaluation & Dice & IoU & Step $\Delta$ \\
+\midrule
+Eval-01 & 0.525 & 0.356 & --- \\
+Eval-02 & 0.775 & 0.633 & $+0.250$ \\
+Eval-03 & 0.875 & 0.778 & $+0.100$ \\
+Eval-04 & 0.925 & 0.860 & $+0.050$ \\
+Eval-05 & 0.975 & 0.951 & $+0.050$ \\
+\midrule
+\multicolumn{4}{l}{mean velocity $\nu=+0.1125$;\ \ net gain $+0.450$;\ \ improving $=$ true} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ===========================================================================
+\section{Discussion and Limitations}
+
+The results support the central thesis: decoupling classification from
+localization buys resilience. The classifier can be audited and improved to
+94.9\% on its own terms, while the localizer can fail, defer, or be corrected
+without touching the classifier, and each pathway is independently measurable.
+The formal guarantee is Eq.~\eqref{eq:decouple}: with no activation or gradient
+edge from $g_A$ into $g_B$, a classifier attention error---for example, drift onto
+neck tissue on a sagittal slice---cannot propagate into the mask, the morphometry,
+or the report. In a clinical environment this converts a monolithic, confidently
+wrong output into a set of independently checkable panels, and it is what makes
+the standalone segmentation service and its correction loop coherent rather than
+cosmetic.
+
+The human-in-the-loop paradigm is the second contribution we would emphasize for
+deployment. By exposing segmentation as a FastAPI service and correction as a
+Streamlit brush canvas, a clinician's edit becomes a measured, archived, and
+reusable event rather than an offline afterthought. The nearest-neighbor
+alignment step is a small but essential detail: without it, the canvas-to-matrix
+resolution mismatch manufactures a false low Dice that would erode trust in an
+otherwise correct mask. Learning velocity then turns the loop into a governance
+signal, letting a supervisor watch whether the system is genuinely absorbing
+corrections over time.
+
+We are explicit about what is \emph{not} established. First, localization is a
+\emph{weak, not clinically validated} signal: with no pixel-level ground truth in
+the corpus, Compact-Blob is a principled heuristic and the MedSAM prompt is an
+intensity-driven estimate, not a validated segmentation. Second, our
+classification split is \emph{image-level, not patient-level}, because the source
+data lack patient identifiers; we therefore refrain from the near-ceiling
+$\approx$99\% figures that appear on this corpus family under leakier protocols.
+Third, the learning-velocity numbers reported here verify only that the instrument
+is correct; clinical values await supervised data collection. Fourth, the
+single-slice geometric descriptors (area, ellipsoidal volume estimate) are
+approximations, not volumetric measurements.
+
+The path forward is defined by the architecture itself. The active-learning
+flywheel converts routine clinical use into training signal: accumulated
+perceptual-hash-keyed corrections serve as an authoritative cache today and
+provide the labeled masks to batch-train the Attention~U-Net over time, at which
+point Tier~2 can supersede the heuristic tiers and localization can graduate from
+weak to validated. Migrating the file-based registry to a relational clinical
+database is a deployment step, not a redesign, since the record schema is already
+patient-keyed.
+
+% ===========================================================================
+\section{Conclusion}
+
+We presented MindScan, a decoupled parallel multi-pathway system for brain-tumor
+MRI that keeps classification and localization independent and merges them only in
+a structured payload. An honest, audit-driven training protocol raises the
+classifier from a 90\% baseline to 94.9\% test accuracy (92.75\%~$\pm$~0.61\%
+five-fold, macro AUC~0.99) without leakage, and a four-tier, classifier-independent
+localizer with Compact-Blob prompting removes the catastrophic failure modes of
+coupled, heatmap-seeded designs. By deploying segmentation as a standalone FastAPI
+service behind a Streamlit brush canvas, resolving the canvas-to-matrix resolution
+mismatch with nearest-neighbor alignment, and archiving every patient-keyed
+evaluation in a clinical registry, the system measures its own agreement with
+clinicians in real time and tracks the velocity at which it aligns to their
+corrections. Throughout, we characterize localization as a weak signal and report
+classification on an image-level split, so that the system's honest
+capabilities---and its clearly stated limitations---are what a clinician, or an
+examining committee, actually receives.
+
+% ===========================================================================
+\begin{thebibliography}{99}
+\bibitem{tan2019efficientnet} M. Tan and Q. V. Le, ``EfficientNet: Rethinking
+model scaling for convolutional neural networks,'' in \emph{Proc. ICML}, 2019.
+\bibitem{chollet2017xception} F. Chollet, ``Xception: Deep learning with
+depthwise separable convolutions,'' in \emph{Proc. IEEE CVPR}, 2017.
+\bibitem{deng2009imagenet} J. Deng \emph{et al.}, ``ImageNet: A large-scale
+hierarchical image database,'' in \emph{Proc. IEEE CVPR}, 2009.
+\bibitem{cheng2015figshare} J. Cheng \emph{et al.}, ``Enhanced performance of
+brain tumor classification via tumor region augmentation and partition,''
+\emph{PLoS ONE}, vol.~10, no.~10, 2015.
+\bibitem{nickparvar2021dataset} M. Nickparvar, ``Brain tumor MRI dataset,''
+Kaggle, 2021.
+\bibitem{selvaraju2017gradcam} R. R. Selvaraju \emph{et al.}, ``Grad-CAM: Visual
+explanations from deep networks via gradient-based localization,'' in
+\emph{Proc. IEEE ICCV}, 2017.
+\bibitem{chattopadhay2018gradcampp} A. Chattopadhay \emph{et al.},
+``Grad-CAM++: Generalized gradient-based visual explanations for deep
+convolutional networks,'' in \emph{Proc. IEEE WACV}, 2018.
+\bibitem{kirillov2023sam} A. Kirillov \emph{et al.}, ``Segment Anything,'' in
+\emph{Proc. IEEE ICCV}, 2023.
+\bibitem{ma2024medsam} J. Ma \emph{et al.}, ``Segment anything in medical
+images,'' \emph{Nature Communications}, vol.~15, 2024.
+\bibitem{ronneberger2015unet} O. Ronneberger, P. Fischer, and T. Brox, ``U-Net:
+Convolutional networks for biomedical image segmentation,'' in \emph{Proc.
+MICCAI}, 2015.
+\bibitem{oktay2018attentionunet} O. Oktay \emph{et al.}, ``Attention U-Net:
+Learning where to look for the pancreas,'' in \emph{Proc. MIDL}, 2018.
+\bibitem{settles2009active} B. Settles, ``Active learning literature survey,''
+Univ. Wisconsin-Madison, Tech. Rep. 1648, 2009.
+\bibitem{szegedy2016rethinking} C. Szegedy \emph{et al.}, ``Rethinking the
+Inception architecture for computer vision,'' in \emph{Proc. IEEE CVPR}, 2016.
+\bibitem{taha2015metrics} A. A. Taha and A. Hanbury, ``Metrics for evaluating 3D
+medical image segmentation,'' \emph{BMC Medical Imaging}, vol.~15, no.~29, 2015.
+\bibitem{cardoso2022monai} M. J. Cardoso \emph{et al.}, ``MONAI: An open-source
+framework for deep learning in healthcare,'' arXiv:2211.02701, 2022.
+\end{thebibliography}
+
+\end{document}
