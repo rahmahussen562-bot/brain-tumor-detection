@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MindScan — Final Defense</title>
+<style>
+  :root{
+    --navy:#000c18; --navy2:#031426; --cyan:#00e5ff; --cyan-dim:#0aa7bd;
+    --white:#eaf6ff; --dim:#7fa6bf; --danger:#ff4d5e; --good:#39e6a8;
+    --line:rgba(0,229,255,.18); --glow:0 0 30px rgba(0,229,255,.35);
+    --font:"Segoe UI",system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;
+    --mono:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    font-family:var(--font); background:var(--navy); color:var(--white);
+    overflow:hidden; -webkit-font-smoothing:antialiased;
+  }
+  /* --- ambient background --- */
+  .bg-grid{
+    position:fixed; inset:0; z-index:0; pointer-events:none;
+    background-image:
+      linear-gradient(rgba(0,229,255,.05) 1px,transparent 1px),
+      linear-gradient(90deg,rgba(0,229,255,.05) 1px,transparent 1px);
+    background-size:48px 48px; mask-image:radial-gradient(ellipse at center,#000 35%,transparent 80%);
+    opacity:.5;
+  }
+  .bg-vignette{position:fixed;inset:0;z-index:0;pointer-events:none;
+    background:radial-gradient(ellipse at 50% 30%,rgba(8,40,70,.55),transparent 60%),
+               radial-gradient(ellipse at 50% 120%,rgba(0,229,255,.10),transparent 55%);}
+  .scanline{position:fixed;left:0;right:0;height:2px;z-index:1;pointer-events:none;
+    background:linear-gradient(90deg,transparent,rgba(0,229,255,.55),transparent);
+    box-shadow:0 0 18px rgba(0,229,255,.5); animation:scan 7s linear infinite; opacity:.5;}
+  @keyframes scan{0%{top:-2%}100%{top:102%}}
+  .watermark{position:fixed;inset:0;z-index:0;display:grid;place-items:center;pointer-events:none;opacity:.035}
+  .watermark svg{width:78vh;height:78vh;max-width:90vw}
+
+  /* --- stage / slides --- */
+  #stage{position:relative;width:100vw;height:100vh;z-index:2}
+  .slide{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;
+    padding:6vh 7vw; opacity:0;visibility:hidden;transform:scale(.99);
+    transition:opacity .6s ease,transform .6s ease,visibility .6s; z-index:1}
+  .slide.active{opacity:1;visibility:visible;transform:none;z-index:2}
+
+  /* reveal animation (staggered) */
+  .reveal{opacity:0;transform:translateY(20px);
+    transition:opacity .7s cubic-bezier(.2,.7,.2,1),transform .7s cubic-bezier(.2,.7,.2,1);
+    transition-delay:calc(var(--i,0) * 90ms)}
+  .slide.active .reveal{opacity:1;transform:none}
+
+  /* --- HUD corners + logos --- */
+  .hud{position:fixed;inset:0;z-index:3;pointer-events:none}
+  .corner{position:absolute;width:60px;height:60px;border:2px solid var(--cyan);opacity:.45}
+  .corner.tl{top:18px;left:18px;border-right:0;border-bottom:0}
+  .corner.tr{top:18px;right:18px;border-left:0;border-bottom:0}
+  .corner.bl{bottom:18px;left:18px;border-right:0;border-top:0}
+  .corner.br{bottom:18px;right:18px;border-left:0;border-top:0}
+  .mtc{position:fixed;top:26px;z-index:4;display:flex;align-items:center;gap:10px;pointer-events:none}
+  .mtc.left{left:42px}.mtc.right{right:42px;flex-direction:row-reverse;text-align:right}
+  .mtc .shield{width:40px;height:46px;filter:drop-shadow(0 0 8px rgba(0,229,255,.5))}
+  .mtc small{display:block;color:var(--dim);font-size:10px;letter-spacing:.12em}
+  .mtc b{color:var(--white);font-size:13px;letter-spacing:.18em}
+
+  /* --- footer / nav --- */
+  .footer{position:fixed;bottom:24px;left:0;right:0;z-index:4;display:flex;justify-content:space-between;
+    align-items:center;padding:0 7vw;color:var(--dim);font-size:12px;letter-spacing:.1em;pointer-events:none}
+  .progress{position:fixed;bottom:0;left:0;height:3px;background:linear-gradient(90deg,var(--cyan),#7af9ff);
+    box-shadow:var(--glow);z-index:6;transition:width .5s ease;width:0}
+  .dots{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:6;display:flex;gap:9px;pointer-events:auto}
+  .dot{width:9px;height:9px;border-radius:50%;border:1.5px solid var(--cyan-dim);cursor:pointer;transition:.3s;background:transparent}
+  .dot.on{background:var(--cyan);box-shadow:var(--glow);transform:scale(1.25)}
+  .nav-btn{position:fixed;top:50%;transform:translateY(-50%);z-index:6;width:50px;height:50px;border-radius:50%;
+    border:1px solid var(--line);background:rgba(2,20,38,.6);color:var(--cyan);font-size:22px;cursor:pointer;
+    display:grid;place-items:center;transition:.25s;backdrop-filter:blur(4px)}
+  .nav-btn:hover{background:rgba(0,229,255,.15);box-shadow:var(--glow)}
+  .nav-btn.prev{left:22px}.nav-btn.next{right:22px}
+
+  /* --- typography / components --- */
+  .kicker{display:inline-flex;align-items:center;gap:10px;font-family:var(--mono);font-size:13px;
+    letter-spacing:.35em;color:var(--cyan);text-transform:uppercase;margin-bottom:18px}
+  .kicker::before{content:"";width:34px;height:1px;background:var(--cyan);box-shadow:var(--glow)}
+  h1.title{font-size:clamp(34px,6vw,86px);font-weight:800;line-height:1.02;letter-spacing:-.02em}
+  h2.head{font-size:clamp(28px,4.6vw,58px);font-weight:800;line-height:1.05;letter-spacing:-.01em;margin-bottom:8px}
+  .sub{color:var(--dim);font-size:clamp(15px,1.6vw,21px);max-width:50ch;line-height:1.5}
+  .cyan{color:var(--cyan)} .grad{background:linear-gradient(120deg,#fff,var(--cyan));
+    -webkit-background-clip:text;background-clip:text;color:transparent}
+  .chip{display:inline-block;padding:6px 14px;border:1px solid var(--line);border-radius:99px;
+    font-size:12px;letter-spacing:.18em;color:var(--cyan);background:rgba(0,229,255,.06)}
+  ul.points{list-style:none;display:flex;flex-direction:column;gap:14px;margin-top:22px}
+  ul.points li{display:flex;gap:14px;align-items:flex-start;font-size:clamp(15px,1.7vw,20px)}
+  ul.points li::before{content:"▸";color:var(--cyan);font-size:18px;line-height:1.3;text-shadow:var(--glow)}
+  .card{border:1px solid var(--line);border-radius:16px;background:linear-gradient(160deg,rgba(7,30,52,.7),rgba(2,12,24,.6));
+    padding:22px;backdrop-filter:blur(2px)}
+  .big{font-size:clamp(48px,9vw,120px);font-weight:800;line-height:.95;letter-spacing:-.03em}
+  .row{display:flex;gap:22px;flex-wrap:wrap}
+
+  /* slide1 specifics */
+  #s1{align-items:center;text-align:center}
+  .logo-wrap{width:clamp(120px,16vw,200px);margin:0 auto 10px;filter:drop-shadow(0 0 26px rgba(0,229,255,.4))}
+  .presenters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 26px;margin:24px auto 8px;max-width:760px}
+  .presenters span{font-size:clamp(13px,1.5vw,17px);color:var(--white);padding:7px 0;border-top:1px solid var(--line)}
+  .meta{color:var(--dim);font-size:14px;line-height:1.9;margin-top:10px}
+  .meta b{color:var(--cyan);font-weight:600}
+
+  /* stats slide2 */
+  .stat-jump{display:flex;align-items:center;gap:clamp(14px,3vw,46px);margin-top:18px;flex-wrap:wrap}
+  .stat-jump .from{color:var(--danger)} .stat-jump .to{color:var(--good)}
+  .arrow{font-size:clamp(34px,5vw,64px);color:var(--cyan);text-shadow:var(--glow)}
+  .stat-jump small{display:block;color:var(--dim);font-size:14px;letter-spacing:.1em;text-align:center;margin-top:6px}
+
+  /* architecture diagram slide3 */
+  .arch{display:grid;grid-template-columns:auto 28px 1fr 28px auto;align-items:center;gap:10px;margin-top:26px}
+  .node{border:1px solid var(--line);border-radius:14px;padding:16px 18px;background:rgba(4,18,34,.7);text-align:center;min-width:120px}
+  .node .t{font-size:12px;letter-spacing:.15em;color:var(--cyan)} .node .d{font-size:13px;color:var(--white);margin-top:4px}
+  .pathwrap{display:flex;flex-direction:column;gap:16px}
+  .path{border:1px solid var(--line);border-radius:16px;padding:14px 16px;display:flex;align-items:center;gap:12px;
+    background:linear-gradient(100deg,rgba(0,229,255,.07),transparent)}
+  .path .badge{font-family:var(--mono);font-size:12px;border:1px solid var(--cyan);color:var(--cyan);border-radius:8px;padding:4px 8px;letter-spacing:.1em}
+  .path .flow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--dim)}
+  .path .flow b{color:var(--white);font-weight:600} .path .flow i{color:var(--cyan);font-style:normal}
+  .conn{color:var(--cyan);text-align:center;font-size:20px;text-shadow:var(--glow)}
+  .decoupled{margin-top:18px;color:var(--dim);font-size:14px}
+
+  /* failure slide4 */
+  .warn-wrap{display:flex;gap:30px;align-items:center;flex-wrap:wrap;margin-top:16px}
+  .warn-vis{position:relative;width:230px;height:200px;flex:0 0 auto}
+  .warn-vis .skullbox{position:absolute;inset:6px;border:3px dashed var(--danger);border-radius:14px;
+    animation:pulseRed 1.6s ease-in-out infinite}
+  @keyframes pulseRed{0%,100%{box-shadow:0 0 0 rgba(255,77,94,.0)}50%{box-shadow:0 0 34px rgba(255,77,94,.55)}}
+  .warn-tag{display:inline-flex;align-items:center;gap:10px;color:var(--danger);border:1px solid rgba(255,77,94,.5);
+    background:rgba(255,77,94,.08);padding:7px 14px;border-radius:99px;font-size:12px;letter-spacing:.2em;margin-bottom:14px}
+
+  /* breakthrough steps slide5 */
+  .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:26px}
+  .step{position:relative}
+  .step .num{position:absolute;top:-14px;left:18px;width:34px;height:34px;border-radius:50%;background:var(--navy);
+    border:1px solid var(--cyan);display:grid;place-items:center;color:var(--cyan);font-weight:700;box-shadow:var(--glow)}
+  .step h3{font-size:18px;margin:10px 0 6px} .step p{color:var(--dim);font-size:14px;line-height:1.5}
+  .step .ico{width:54px;height:54px;color:var(--cyan)}
+
+  /* shield slide6 */
+  .tiers{display:flex;flex-direction:column;gap:12px;margin-top:24px}
+  .tier{display:flex;align-items:center;gap:16px;border:1px solid var(--line);border-radius:14px;padding:14px 18px;
+    background:linear-gradient(90deg,rgba(0,229,255,.10),transparent)}
+  .tier .lvl{font-family:var(--mono);font-size:13px;color:var(--navy);background:var(--cyan);border-radius:8px;
+    padding:6px 10px;font-weight:700;box-shadow:var(--glow);min-width:42px;text-align:center}
+  .tier b{font-size:clamp(16px,1.9vw,21px)} .tier span{color:var(--dim);font-size:14px;margin-left:auto;text-align:right}
+
+  /* flywheel slide7 */
+  .wheel-stage{display:flex;gap:36px;align-items:center;flex-wrap:wrap;margin-top:10px}
+  .wheel{position:relative;width:300px;height:300px;flex:0 0 auto}
+  .wheel .ring{position:absolute;inset:0;border:2px dashed var(--cyan-dim);border-radius:50%;animation:spin 14s linear infinite}
+  .wheel .ring::after{content:"";position:absolute;top:-7px;left:50%;width:12px;height:12px;border-radius:50%;
+    background:var(--cyan);box-shadow:var(--glow);transform:translateX(-50%)}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .wheel .hub{position:absolute;inset:34%;border-radius:50%;border:1px solid var(--line);display:grid;place-items:center;
+    background:radial-gradient(circle,rgba(0,229,255,.18),transparent 70%);text-align:center}
+  .wheel .hub b{color:var(--cyan);font-size:13px;letter-spacing:.15em}
+  .wnode{position:absolute;width:108px;text-align:center;font-size:12px;color:var(--white);left:50%;top:50%}
+  .wnode b{display:block;color:var(--cyan);font-size:13px}
+  .wnode small{color:var(--dim)}
+  .milestone{border:1px solid rgba(57,230,168,.4);background:rgba(57,230,168,.07);border-radius:14px;padding:16px;max-width:340px}
+  .milestone .tag{color:var(--good);font-size:11px;letter-spacing:.2em}
+
+  /* evidence slide8 */
+  .cases{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-top:24px}
+  .case .scan{height:140px;border-radius:14px;border:1px solid var(--line);display:grid;place-items:center;
+    background:radial-gradient(circle at 50% 60%,rgba(0,229,255,.10),rgba(2,12,24,.8));margin-bottom:12px;position:relative;overflow:hidden}
+  .case h3{font-size:17px;margin-bottom:4px} .case p{color:var(--dim);font-size:13px;line-height:1.5}
+  .case .pill{position:absolute;top:10px;right:10px;font-size:10px;letter-spacing:.12em;padding:4px 9px;border-radius:99px}
+  .pill.auto{color:var(--cyan);border:1px solid var(--cyan)} .pill.human{color:#ffd166;border:1px solid #ffd166}
+  .pill.neg{color:var(--good);border:1px solid var(--good)}
+
+  /* thanks slide9 */
+  #s9{align-items:center;text-align:center}
+  .thanks{font-size:clamp(40px,8vw,110px);font-weight:800}
+  .future{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:6px auto 26px;max-width:880px}
+  .future .card{padding:16px;text-align:center} .future .card b{color:var(--cyan);display:block;font-size:13px;letter-spacing:.1em;margin-bottom:6px}
+  .future .card span{color:var(--dim);font-size:13px}
+  .grat{color:var(--dim);font-size:15px;line-height:1.9;margin-top:8px}
+  .grat b{color:var(--white)} .grat .sup{color:var(--cyan);font-weight:600}
+
+  .hint{position:fixed;bottom:54px;left:50%;transform:translateX(-50%);color:var(--dim);font-size:12px;letter-spacing:.2em;z-index:5;animation:blink 2.4s ease-in-out infinite}
+  @keyframes blink{0%,100%{opacity:.4}50%{opacity:1}}
+  @media(max-width:820px){.presenters,.steps,.cases,.future{grid-template-columns:1fr 1fr}.arch{grid-template-columns:1fr}.conn{display:none}.node{display:none}}
+</style>
+</head>
+<body>
+
+<!-- reusable logo symbol -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="mindscan-logo" viewBox="0 0 200 200">
+    <g fill="none" stroke="#00e5ff" stroke-width="2">
+      <!-- scanning rings -->
+      <circle cx="100" cy="100" r="92" stroke-opacity=".35" stroke-dasharray="3 9"/>
+      <circle cx="100" cy="100" r="78" stroke-opacity=".5" stroke-dasharray="2 7"/>
+      <circle cx="100" cy="100" r="64" stroke-opacity=".7"/>
+      <!-- brain outline (stylized top-down) -->
+      <path d="M100 38 C128 38 150 56 150 82 C168 88 168 116 150 122
+               C150 150 126 164 100 162 C74 164 50 150 50 122
+               C32 116 32 88 50 82 C50 56 72 38 100 38 Z" stroke-width="3"/>
+      <!-- central fissure -->
+      <path d="M100 44 C95 70 105 92 100 116 C96 134 104 150 100 158" stroke-opacity=".9"/>
+      <!-- gyri -->
+      <path d="M70 70 C82 76 78 88 88 92" stroke-opacity=".6"/>
+      <path d="M64 104 C78 102 80 116 92 116" stroke-opacity=".6"/>
+      <path d="M76 134 C86 128 90 138 96 134" stroke-opacity=".6"/>
+      <path d="M130 70 C118 76 122 88 112 92" stroke-opacity=".6"/>
+      <path d="M136 104 C122 102 120 116 108 116" stroke-opacity=".6"/>
+      <path d="M124 134 C114 128 110 138 104 134" stroke-opacity=".6"/>
+    </g>
+    <!-- radar sweep -->
+    <g style="transform-origin:100px 100px" >
+      <line x1="100" y1="100" x2="100" y2="14" stroke="#00e5ff" stroke-width="2" stroke-opacity=".55"/>
+      <circle cx="100" cy="100" r="3" fill="#00e5ff"/>
+      <animateTransform attributeName="transform" type="rotate" from="0 100 100" to="360 100 100" dur="6s" repeatCount="indefinite"/>
+    </g>
+  </symbol>
+
+  <symbol id="mtc-shield" viewBox="0 0 60 70">
+    <path d="M30 2 L56 12 V34 C56 52 44 62 30 68 C16 62 4 52 4 34 V12 Z"
+          fill="rgba(0,229,255,.08)" stroke="#00e5ff" stroke-width="2"/>
+    <path d="M30 16 l4 9 10 1 -7 7 2 10 -9 -5 -9 5 2 -10 -7 -7 10 -1 Z" fill="#00e5ff" fill-opacity=".85"/>
+  </symbol>
+</svg>
+
+<div class="bg-vignette"></div>
+<div class="bg-grid"></div>
+<div class="watermark"><svg><use href="#mindscan-logo"/></svg></div>
+<div class="scanline"></div>
+
+<div class="hud">
+  <div class="corner tl"></div><div class="corner tr"></div>
+  <div class="corner bl"></div><div class="corner br"></div>
+</div>
+<div class="mtc left"><svg class="shield"><use href="#mtc-shield"/></svg><div><b>MTC</b><small>MILITARY TECHNICAL COLLEGE</small></div></div>
+<div class="mtc right"><svg class="shield"><use href="#mtc-shield"/></svg><div><b>MTC</b><small>COMPUTER &amp; AI DEPT</small></div></div>
+
+<main id="stage">
+
+  <!-- SLIDE 1 -->
+  <section class="slide" id="s1">
+    <div class="logo-wrap reveal" style="--i:0"><svg viewBox="0 0 200 200" style="width:100%"><use href="#mindscan-logo"/></svg></div>
+    <h1 class="title reveal" style="--i:1"><span class="grad">Mind</span><span class="cyan">Scan</span></h1>
+    <p class="sub reveal" style="--i:2;margin:14px auto 0">An Intelligent System for Detection, Classification &amp;
+       <span class="cyan">Explainable Diagnosis</span> of Brain Tumors</p>
+    <div class="presenters reveal" style="--i:3">
+      <span>Rahma Ahmed</span><span>Rowan Harby</span><span>Nouran Anwar</span>
+      <span>Zeinab El Keilany</span><span>Habeba Emam</span><span>Rawan Yehia</span>
+    </div>
+    <div class="meta reveal" style="--i:4">
+      <div>Supervised by <b>Maj. Gen. Prof. Dr. Gouda Ismail Mohamed</b></div>
+      <div>Military Technical College (MTC) &middot; Computer &amp; AI Department</div>
+      <div>Graduation Project Defense &middot; <b>2026</b></div>
+    </div>
+  </section>
+
+  <!-- SLIDE 2 -->
+  <section class="slide" id="s2">
+    <div class="kicker reveal" style="--i:0">The Stakes</div>
+    <h2 class="head reveal" style="--i:1">Time is <span class="cyan">Brain.</span></h2>
+    <div class="row" style="margin-top:18px;align-items:flex-end">
+      <div class="reveal" style="--i:2">
+        <div class="big cyan"><span class="count" data-target="700">0</span>K+</div>
+        <div class="sub">people are living with a brain tumor &mdash; and incidence is rising.</div>
+      </div>
+    </div>
+    <div class="stat-jump">
+      <div class="reveal" style="--i:3"><div class="big from"><span class="count" data-target="36">0</span>%</div><small>LATE DETECTION</small></div>
+      <div class="arrow reveal" style="--i:4">&#10142;</div>
+      <div class="reveal" style="--i:5"><div class="big to"><span class="count" data-target="80">0</span>%</div><small>EARLY DETECTION</small></div>
+      <div class="card reveal" style="--i:6;max-width:340px">
+        5-year survival more than <b class="cyan">doubles</b> when tumors are caught early.
+        Yet manual MRI reading is slow, subjective, and bottlenecked by radiologist shortage.
+      </div>
+    </div>
+    <p class="sub reveal" style="--i:7;margin-top:22px">Early, <span class="cyan">explainable</span> detection changes the outcome.</p>
+  </section>
+
+  <!-- SLIDE 3 -->
+  <section class="slide" id="s3">
+    <div class="kicker reveal" style="--i:0">The System</div>
+    <h2 class="head reveal" style="--i:1">One Input. <span class="cyan">Two Independent Minds.</span></h2>
+    <p class="sub reveal" style="--i:2">A Decoupled Parallel Multi-Pathway architecture &mdash; classification and segmentation run at the same time and never depend on each other.</p>
+    <div class="arch">
+      <div class="node reveal" style="--i:3"><div class="t">INPUT</div><div class="d">MRI&nbsp;Slice</div></div>
+      <div class="conn reveal" style="--i:3">&#10142;</div>
+      <div class="pathwrap">
+        <div class="path reveal" style="--i:4"><span class="badge">A</span>
+          <div class="flow"><b>Classification</b> &middot; EfficientNet-B2 <i>+</i> Xception <i>&#8594;</i> Late Fusion <i>&#8594;</i> <b>94.9%</b></div></div>
+        <div class="path reveal" style="--i:5"><span class="badge">B</span>
+          <div class="flow"><b>Segmentation</b> &middot; 4-Tier Engine <i>&#8594;</i> Compact-Blob <i>&#8594;</i> <b>Lesion Mask</b></div></div>
+      </div>
+      <div class="conn reveal" style="--i:6">&#10142;</div>
+      <div class="node reveal" style="--i:6"><div class="t">FUSE</div><div class="d">JSON&nbsp;Payload<br>&#8594; XAI + LLM</div></div>
+    </div>
+    <div class="decoupled reveal" style="--i:7">&#9670; <span class="cyan">Decoupled by design:</span> a failure or low confidence in one pathway never corrupts the other.</div>
+  </section>
+
+  <!-- SLIDE 4 -->
+  <section class="slide" id="s4">
+    <div class="warn-tag reveal" style="--i:0">&#9888; Chapter 1 &mdash; The Failure</div>
+    <h2 class="head reveal" style="--i:1;color:#ff8a93">Hemisphere Collapse</h2>
+    <div class="warn-wrap">
+      <div class="warn-vis reveal" style="--i:2">
+        <svg viewBox="0 0 200 200" style="width:100%;opacity:.6"><use href="#mindscan-logo"/></svg>
+        <div class="skullbox"></div>
+      </div>
+      <div class="reveal" style="--i:3;max-width:46ch">
+        <ul class="points">
+          <li>Early segmentation prompted <b>MedSAM</b> with the brightest region in the scan.</li>
+          <li>But the <b style="color:var(--danger)">skull &amp; neck ring</b> is the brightest tissue &mdash; not the tumor.</li>
+          <li>The box swallowed the <b>entire hemisphere</b>; the mask became useless.</li>
+        </ul>
+        <p class="sub" style="margin-top:18px;color:#ff8a93">Brightest &#8800; Tumor. A bad prompt cascades into a bad mask.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- SLIDE 5 -->
+  <section class="slide" id="s5">
+    <div class="kicker reveal" style="--i:0">Chapter 2 &mdash; The Breakthrough</div>
+    <h2 class="head reveal" style="--i:1">Compact-Blob <span class="cyan">Scoring</span></h2>
+    <p class="sub reveal" style="--i:2">The hero of the story: a classifier-free localizer that is mathematically bounded &mdash; never the hemisphere, never a dot.</p>
+    <div class="steps">
+      <div class="step card reveal" style="--i:3"><div class="num">1</div>
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5" stroke-dasharray="2 2"/></svg>
+        <h3>Erosion</h3><p>Strip the hyperintense skull &amp; scalp rim &mdash; search only the true brain interior.</p></div>
+      <div class="step card reveal" style="--i:4"><div class="num">2</div>
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 14l5-5 4 4 7-7"/><circle cx="9" cy="9" r="1.6" fill="currentColor"/></svg>
+        <h3>Scoring</h3><p>Rank blobs by <b>solidity &times; size-band</b> &mdash; the compact lesion body wins over rings and specks.</p></div>
+      <div class="step card reveal" style="--i:5"><div class="num">3</div>
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M3 12h3M18 12h3M12 3v3M12 18v3"/></svg>
+        <h3>Balanced Box</h3><p>Proportional padding gives MedSAM a <b>context-bounded</b> prompt that wraps the tumor tightly.</p></div>
+    </div>
+  </section>
+
+  <!-- SLIDE 6 -->
+  <section class="slide" id="s6">
+    <div class="kicker reveal" style="--i:0">Resilience</div>
+    <h2 class="head reveal" style="--i:1">The 4-Tier <span class="cyan">Shield</span></h2>
+    <p class="sub reveal" style="--i:2">The segmentation engine cascades through four tiers &mdash; the first valid one wins. The system bends; it never breaks.</p>
+    <div class="tiers">
+      <div class="tier reveal" style="--i:3"><span class="lvl">T1</span><b>Clinician Cache</b><span>authoritative &mdash; verified truth, instant</span></div>
+      <div class="tier reveal" style="--i:4"><span class="lvl">T2</span><b>Attention U-Net</b><span>learned, end-to-end (trained from feedback)</span></div>
+      <div class="tier reveal" style="--i:5"><span class="lvl">T3</span><b>MedSAM + Compact-Blob</b><span>foundation model, balanced prompt</span></div>
+      <div class="tier reveal" style="--i:6"><span class="lvl">T4</span><b>Intensity Fallback</b><span>always-on safety net</span></div>
+    </div>
+  </section>
+
+  <!-- SLIDE 7 -->
+  <section class="slide" id="s7">
+    <div class="kicker reveal" style="--i:0">The Flywheel</div>
+    <h2 class="head reveal" style="--i:1">It Learns From <span class="cyan">Every Correction</span></h2>
+    <div class="wheel-stage">
+      <div class="wheel reveal" style="--i:2">
+        <div class="ring"></div>
+        <div class="hub"><b>SMARTER<br>EVERY USE</b></div>
+        <div class="wnode" style="transform:translate(-50%,-50%) translateY(-118px)"><b>1 &middot; Predict</b><small>auto mask</small></div>
+        <div class="wnode" style="transform:translate(-50%,-50%) translateX(118px)"><b>2 &middot; Brush</b><small>clinician fixes it</small></div>
+        <div class="wnode" style="transform:translate(-50%,-50%) translateY(118px)"><b>3 &middot; aHash Cache</b><small>instant override</small></div>
+        <div class="wnode" style="transform:translate(-50%,-50%) translateX(-118px)"><b>4 &middot; Re-train</b><small>U-Net improves</small></div>
+      </div>
+      <div class="reveal" style="--i:3;max-width:380px">
+        <ul class="points">
+          <li>A perceptual hash makes a corrected slice <b>permanently right</b> &mdash; never the same mistake twice.</li>
+          <li>Corrections accumulate to <b>batch-train</b> the U-Net &mdash; safe, reproducible learning.</li>
+        </ul>
+        <div class="milestone reveal" style="--i:4;margin-top:18px">
+          <div class="tag">&#9874; ENGINEERING MILESTONE</div>
+          <p style="margin-top:6px;font-size:14px">Solved the <b style="color:var(--good)">UI iframe freeze</b> &mdash; moved the brush canvas out of nested tabs so it finally registers drawing events.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SLIDE 8 -->
+  <section class="slide" id="s8">
+    <div class="kicker reveal" style="--i:0">Proof</div>
+    <h2 class="head reveal" style="--i:1">Three <span class="cyan">Wins</span></h2>
+    <div class="cases">
+      <div class="case card reveal" style="--i:2">
+        <div class="scan"><span class="pill auto">AUTOMATED</span><svg viewBox="0 0 120 120" style="width:120px"><use href="#mindscan-logo"/><circle cx="74" cy="64" r="13" fill="none" stroke="#00e5ff" stroke-width="3"/></svg></div>
+        <h3>100% Automated</h3><p>Compact-Blob &#8594; MedSAM wraps the lesion tightly with zero human input.</p></div>
+      <div class="case card reveal" style="--i:3">
+        <div class="scan"><span class="pill human">VERIFIED</span><svg viewBox="0 0 120 120" style="width:120px"><use href="#mindscan-logo"/><path d="M52 60 q14 -16 26 0 q-14 16 -26 0" fill="rgba(255,209,102,.35)" stroke="#ffd166" stroke-width="2"/></svg></div>
+        <h3>Human-Verified</h3><p>A clinician brush correction is cached as truth &mdash; the slice is never wrong again.</p></div>
+      <div class="case card reveal" style="--i:4">
+        <div class="scan"><span class="pill neg">TRUE NEGATIVE</span><svg viewBox="0 0 120 120" style="width:120px;opacity:.85"><use href="#mindscan-logo"/><path d="M44 64 l10 10 22 -24" fill="none" stroke="#39e6a8" stroke-width="4" stroke-linecap="round"/></svg></div>
+        <h3>Healthy Brain</h3><p>A tumor-free scan is correctly cleared &mdash; no false alarm, no fabricated mask.</p></div>
+    </div>
+  </section>
+
+  <!-- SLIDE 9 -->
+  <section class="slide" id="s9">
+    <div class="kicker reveal" style="--i:0;justify-content:center;width:100%">What&rsquo;s Next</div>
+    <div class="future">
+      <div class="card reveal" style="--i:1"><b>3D SCALING</b><span>volumetric BraTS-style segmentation</span></div>
+      <div class="card reveal" style="--i:2"><b>VALIDATION</b><span>patient-level, multi-site studies</span></div>
+      <div class="card reveal" style="--i:3"><b>MULTI-LLM</b><span>consensus clinical reporting</span></div>
+      <div class="card reveal" style="--i:4"><b>DEPLOY</b><span>edge &amp; PACS integration</span></div>
+    </div>
+    <div class="thanks grad reveal" style="--i:5">Thank You</div>
+    <div class="grat reveal" style="--i:6">
+      <div>With sincere gratitude to our supervisor</div>
+      <div class="sup" style="font-size:20px;margin:6px 0">Maj. Gen. Prof. Dr. Gouda Ismail Mohamed</div>
+      <div><b>Rahma Ahmed &middot; Rowan Harby &middot; Nouran Anwar &middot; Zeinab El Keilany &middot; Habeba Emam &middot; Rawan Yehia</b></div>
+      <div style="margin-top:8px">Military Technical College &middot; Computer &amp; AI Department &middot; 2026</div>
+    </div>
+  </section>
+
+</main>
+
+<div class="progress" id="progress"></div>
+<div class="dots" id="dots"></div>
+<button class="nav-btn prev" id="prev" aria-label="Previous">&#8249;</button>
+<button class="nav-btn next" id="next" aria-label="Next">&#8250;</button>
+<div class="footer"><span>MINDSCAN &middot; MTC 2026</span><span id="counter">01 / 09</span></div>
+<div class="hint" id="hint">USE &larr; &rarr; OR SPACE TO NAVIGATE</div>
+
+<script>
+(function(){
+  const slides=[...document.querySelectorAll('.slide')];
+  const total=slides.length;
+  let cur=0;
+  const dots=document.getElementById('dots');
+  const progress=document.getElementById('progress');
+  const counter=document.getElementById('counter');
+  const hint=document.getElementById('hint');
+
+  slides.forEach((s,i)=>{
+    const d=document.createElement('button');d.className='dot';d.title='Slide '+(i+1);
+    d.onclick=()=>go(i);dots.appendChild(d);
+  });
+  const dotEls=[...dots.children];
+
+  function counted(slide){
+    slide.querySelectorAll('.count').forEach(el=>{
+      const target=+el.dataset.target; const dur=1100; const t0=performance.now();
+      function tick(t){const p=Math.min(1,(t-t0)/dur);
+        el.textContent=Math.round(target*(1-Math.pow(1-p,3)));
+        if(p<1)requestAnimationFrame(tick);}
+      requestAnimationFrame(tick);
+    });
+  }
+
+  function go(n){
+    n=Math.max(0,Math.min(total-1,n));
+    slides[cur].classList.remove('active');
+    cur=n;
+    slides[cur].classList.add('active');
+    dotEls.forEach((d,i)=>d.classList.toggle('on',i===cur));
+    progress.style.width=((cur+1)/total*100)+'%';
+    counter.textContent=String(cur+1).padStart(2,'0')+' / '+String(total).padStart(2,'0');
+    hint.style.display=cur===0?'block':'none';
+    counted(slides[cur]);
+  }
+
+  document.getElementById('next').onclick=()=>go(cur+1);
+  document.getElementById('prev').onclick=()=>go(cur-1);
+  window.addEventListener('keydown',e=>{
+    if(['ArrowRight','PageDown',' '].includes(e.key)){e.preventDefault();go(cur+1);}
+    else if(['ArrowLeft','PageUp'].includes(e.key)){e.preventDefault();go(cur-1);}
+    else if(e.key==='Home')go(0); else if(e.key==='End')go(total-1);
+    else if(e.key==='f'||e.key==='F'){ if(!document.fullscreenElement)document.documentElement.requestFullscreen?.(); else document.exitFullscreen?.(); }
+  });
+  // touch swipe
+  let x0=null;
+  window.addEventListener('touchstart',e=>x0=e.touches[0].clientX,{passive:true});
+  window.addEventListener('touchend',e=>{ if(x0===null)return; const dx=e.changedTouches[0].clientX-x0;
+    if(Math.abs(dx)>50)go(cur+(dx<0?1:-1)); x0=null;});
+
+  go(0);
+})();
+</script>
+</body>
+</html>

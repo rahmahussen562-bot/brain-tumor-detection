@@ -30,8 +30,17 @@ runs/
 .pytest_cache/
 *.log
 
-# --- OS / editor cruft ---
+# --- OS / editor / tool cruft ---
 .DS_Store
 Thumbs.db
 .vscode/
 .idea/
+.claude/
+
+# --- Secrets / credentials (never commit) ---
+.env
+.env.*
+*.key
+*.pem
+.streamlit/secrets.toml
+secrets.json
