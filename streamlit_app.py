@@ -326,6 +326,44 @@ with st.sidebar:
                 "`pip install transformers` (+ a MedSAM id) for SOTA masks.")
     if not _CANVAS:
         st.info("`pip install streamlit-drawable-canvas` to enable the brush tool.")
+
+    with st.expander("Admin / Judges View - retraining queue"):
+        st.caption("Human-in-the-loop corrections accumulating for the next offline "
+                   "fine-tune. Served by the FastAPI backend (/api/training-queue); "
+                   "falls back to the local queue when the API is offline.")
+        _tq, _src = None, "local queue"
+        try:
+            _tq = _api_call("GET", "/api/training-queue")
+            _src = "shared backend"
+        except Exception:
+            _tq = None
+        if not _tq:
+            _local = cf.load_training_queue()
+            _tq = {"total": len(_local),
+                   "label_changed": sum(1 for r in _local if r.get("label_changed")),
+                   "by_corrected_label": {},
+                   "items": list(reversed(_local))[:100]}
+        jc1, jc2 = st.columns(2)
+        jc1.metric("Corrections", _tq.get("total", 0))
+        jc2.metric("Label changes", _tq.get("label_changed", 0))
+        st.caption(f"source: {_src}")
+        if _tq.get("by_corrected_label"):
+            st.write("By corrected label:", _tq["by_corrected_label"])
+        _items = _tq.get("items") or []
+        if _items:
+            _rows = [{"corrected": r.get("corrected_label"),
+                      "was": r.get("original_prediction"),
+                      "changed": bool(r.get("label_changed")),
+                      "staged_at": str(r.get("staged_at") or r.get("timestamp") or "")[:19]}
+                     for r in _items]
+            try:
+                st.dataframe(_rows, use_container_width=True, height=200)
+            except Exception:
+                st.json(_rows)
+        else:
+            st.info("No corrections staged yet. After an analysis, use "
+                    "'Verify / correct the classification' to add one.")
+
     st.divider()
     st.caption("Research/education tool. NOT a medical diagnosis. All findings must "
                "be confirmed by a qualified clinician.")

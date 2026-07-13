@@ -147,6 +147,20 @@ def verify_classification(req: VerifyLabelRequest):
             "training_queue_size": len(clinical_feedback.load_training_queue())}
 
 
+@app.get("/api/training-queue", tags=["adaptive-learning"])
+def training_queue(limit: int = 100):
+    """The accumulated human-in-the-loop corrections waiting for the next offline
+    fine-tune (most recent first), with a summary by corrected label. This is the
+    'Admin / Judges View' feed - it makes the active-learning flywheel visible."""
+    from collections import Counter
+    q = clinical_feedback.load_training_queue()
+    changed = sum(1 for r in q if r.get("label_changed"))
+    by_label = dict(Counter(str(r.get("corrected_label")) for r in q))
+    items = list(reversed(q))[:max(0, int(limit))]
+    return {"total": len(q), "label_changed": changed,
+            "by_corrected_label": by_label, "items": items}
+
+
 @app.get("/health", tags=["ops"])
 def health():
     return {"status": "healthy", "registry": str(seg_eval.REGISTRY_PATH)}
