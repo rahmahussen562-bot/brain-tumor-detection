@@ -125,6 +125,107 @@ def lookup_cached_mask(image, max_dist: int = 6,
 
 
 # ---------------------------------------------------------------------------
+# Verified-classification-label cache + training queue (adaptive learning).
+#
+# A clinician can correct the PREDICTED CLASS with or without painting a mask.
+# The correction is (a) memoized in an aHash-keyed cache so the SAME (or a
+# near-duplicate) slice returns the verified label INSTANTLY on re-upload,
+# without re-running inference, and (b) appended to an append-only training
+# queue for the next offline batch fine-tune. This is an authoritative human
+# override - a memoized correction - NOT the model generalizing; that is the
+# honest framing and why re-uploading a corrected slice never regresses.
+# ---------------------------------------------------------------------------
+LABEL_CACHE_DIR = FEEDBACK_DIR / "label_cache"
+LABEL_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+TRAINING_QUEUE = FEEDBACK_DIR / "training_queue.jsonl"
+
+
+def stage_for_training(record: Dict) -> None:
+    """Append one correction to the append-only training queue (JSONL), so the
+    next offline fine-tune can consume every accumulated clinician correction."""
+    line = json.dumps(
+        {"staged_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+         **record}, default=str)
+    with open(TRAINING_QUEUE, "a", encoding="utf-8") as fh:
+        fh.write(line + "\n")
+
+
+def load_training_queue() -> List[Dict]:
+    """Load all staged corrections (image hash + verified label) for retraining."""
+    if not TRAINING_QUEUE.exists():
+        return []
+    out: List[Dict] = []
+    for ln in TRAINING_QUEUE.read_text(encoding="utf-8").splitlines():
+        ln = ln.strip()
+        if ln:
+            try:
+                out.append(json.loads(ln))
+            except Exception:
+                pass
+    return out
+
+
+def save_verified_label(image, corrected_label, *, image_hash: Optional[str] = None,
+                        original_prediction: Optional[str] = None,
+                        confidence: Optional[float] = None,
+                        image_path: Optional[str] = None,
+                        stage_training: bool = True) -> Dict:
+    """Persist a clinician-verified CLASS label keyed by the slice aHash and stage
+    it for the next offline fine-tune. Returns the stored record.
+
+    Pass ``image_hash`` to key by a hash computed elsewhere (e.g. the Streamlit UI
+    hashes the full-resolution upload) so a later ``lookup_verified_label`` on the
+    same slice resolves to it exactly.
+    """
+    h = image_hash or ahash(image)
+    case = LABEL_CACHE_DIR / h
+    case.mkdir(parents=True, exist_ok=True)
+    try:                                        # keep the slice for retraining
+        from PIL import Image
+        rgb = np.asarray(image) if isinstance(image, np.ndarray) else None
+        if rgb is not None and rgb.ndim >= 2:
+            Image.fromarray(rgb.astype(np.uint8)).save(case / "image.png")
+    except Exception:
+        pass
+    record = {
+        "hash": h,
+        "corrected_label": corrected_label,
+        "verified_by": "clinician",
+        "confidence": 1.0 if confidence is None else float(confidence),
+        "original_prediction": original_prediction,
+        "label_changed": bool(original_prediction is not None
+                              and original_prediction != corrected_label),
+        "image_path": str(image_path) if image_path else None,
+        "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
+    (case / "label.json").write_text(
+        json.dumps(record, indent=2, default=str), encoding="utf-8")
+    if stage_training:
+        stage_for_training(record)
+    return record
+
+
+def lookup_verified_label(image, *, max_dist: int = 6,
+                          image_hash: Optional[str] = None) -> Optional[Dict]:
+    """Return the clinician-verified label for a slice (exact aHash, or nearest
+    Hamming <= max_dist), or None. Dict: label, confidence, hash, dist, source."""
+    h = image_hash or ahash(image)
+    best = None
+    for meta_p in LABEL_CACHE_DIR.glob("*/label.json"):
+        try:
+            meta = json.loads(meta_p.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        d = 0 if meta.get("hash") == h else hamming(h, meta.get("hash", ""))
+        if d <= max_dist and (best is None or d < best["dist"]):
+            best = {"label": meta.get("corrected_label"),
+                    "confidence": float(meta.get("confidence", 1.0)),
+                    "hash": meta.get("hash"), "dist": d,
+                    "source": "clinician_verified_cache"}
+    return best
+
+
+# ---------------------------------------------------------------------------
 # 1. Recompute structural metrics from a user-painted mask
 # ---------------------------------------------------------------------------
 def recompute_from_user_mask(image_rgb: np.ndarray, user_mask: np.ndarray,

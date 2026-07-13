@@ -314,3 +314,129 @@ def segmentation_insight(report: Dict, provider: Optional[LLMConfig] = None,
         if offline_fallback:
             return _offline_seg_insight(report, str(exc))
         return f"[ERROR - segmentation_insight: {exc}]"
+
+
+# ---------------------------------------------------------------------------
+# Structured medical-grade MRI report (deterministic, rule-based template).
+#
+# Guarantees the exact clinical layout and a class-specific Impression, deriving
+# class / confidence / location / size from the pipeline's ACTUAL outputs. This
+# is a structured PRELIMINARY DRAFT for a radiologist to confirm: the standard
+# signal / edema / mass-effect descriptors are conventional template phrasing
+# (a single slice cannot confirm them), which is why the disclaimer is retained.
+# The deterministic path is the source of truth for the format; an LLM may polish
+# the prose but must not change the structure or invent measurements.
+# ---------------------------------------------------------------------------
+_CANON_CLASS = {
+    "glioma": "glioma", "meningioma": "meningioma",
+    "pituitary": "pituitary", "pituitary adenoma": "pituitary",
+    "notumor": "notumor", "no tumor": "notumor", "no_tumor": "notumor",
+    "healthy": "notumor", "none": "notumor", "": "notumor",
+}
+_CLASS_LOCATION = {
+    "meningioma": "Extra-axial, dural-based, along the cerebral convexity",
+    "glioma": "Intra-axial, within the cerebral white matter (lobar)",
+    "pituitary": "Sellar / suprasellar region",
+    "notumor": "No focal lesion identified",
+}
+_CLASS_IMPRESSION = {
+    "meningioma": "Extra-axial dural-based enhancing lesion over the convexity, "
+                  "most consistent with meningioma.",
+    "glioma": "Irregular infiltrative intra-axial lesion with surrounding edema, "
+              "suspicious for high-grade glioma. Histopathological correlation "
+              "recommended.",
+    "pituitary": "Sellar/suprasellar enhancing mass lesion compatible with a "
+                 "pituitary adenoma.",
+    "notumor": "Unremarkable brain MRI. No acute intracranial pathology.",
+}
+_CLASS_DISPLAY = {"glioma": "Glioma", "meningioma": "Meningioma",
+                  "pituitary": "Pituitary adenoma", "notumor": "No tumor"}
+
+
+def _canon_class(name) -> str:
+    return _CANON_CLASS.get(str(name or "").strip().lower(), "notumor")
+
+
+def _estimate_size_cm(metrics: Dict) -> Optional[str]:
+    """Best-effort lesion size derived from available measurements; None if
+    nothing quantifiable is present. Always flagged as an estimate."""
+    if metrics.get("major_axis_cm") and metrics.get("minor_axis_cm"):
+        mj, mn = float(metrics["major_axis_cm"]), float(metrics["minor_axis_cm"])
+        return f"~{mj:.1f} x {mn:.1f} x {max(mn * 0.85, 0.1):.1f} cm (estimated)"
+    try:
+        area = float(metrics.get("tumor_area_cm2"))
+    except (TypeError, ValueError):
+        area = None
+    if area and area > 0:
+        d = (area / 3.14159) ** 0.5 * 2.0          # equivalent-circle diameter
+        return (f"~{d:.1f} x {d * 0.85:.1f} x {d * 0.75:.1f} cm "
+                "(estimated from 2D slice area)")
+    return None
+
+
+def clinical_report(metrics: Dict, patient: Optional[Dict] = None) -> str:
+    """Structured MRI-brain report (markdown) following the required clinical
+    template, with an Impression that changes with the predicted class.
+
+    ``metrics`` uses pipeline keys (prediction, confidence, tumor_area_cm2,
+    brain_coverage_pct, tumor_location, ...). ``patient`` may supply
+    name/age/gender/date; otherwise clearly-marked mock demographics are used.
+    """
+    from datetime import date
+
+    m = dict(metrics or {})
+    patient = dict(patient or {})
+    cls = _canon_class(m.get("prediction"))
+    is_tumor = cls != "notumor"
+
+    conf = m.get("confidence")
+    conf_s = f"{conf * 100:.1f}%" if isinstance(conf, (int, float)) else "n/a"
+
+    name = patient.get("name") or "[Mock] Anonymous Patient"
+    age = patient.get("age") or "45"
+    gender = patient.get("gender") or "Not specified"
+    dt = patient.get("date") or date.today().isoformat()
+
+    loc = m.get("tumor_location") or _CLASS_LOCATION[cls]
+    size = _estimate_size_cm(m) or ("Not applicable" if not is_tumor else "Not quantified")
+
+    lines = [
+        "**MRI Brain Report**",
+        "",
+        f"- **Patient Name:** {name}",
+        f"- **Age/Gender:** {age} / {gender}",
+        f"- **Date:** {dt}",
+        "- **Clinical History:** Headache, blurred vision, suspected brain tumor.",
+        "- **Technique:** MRI of the brain (T1, T2, FLAIR, DWI/ADC, post-contrast T1).",
+        f"- **AI Classification:** {_CLASS_DISPLAY[cls]} (model confidence {conf_s}).",
+        "- **Findings:**",
+    ]
+    if is_tumor:
+        lines += [
+            f"  - Location: {loc}.",
+            f"  - Size: {size}.",
+            "  - Signal characteristics: Hypointense on T1, hyperintense on T2/FLAIR.",
+            "  - Edema: Surrounding vasogenic edema may be present"
+            + (", in a pattern typical of infiltrative glioma." if cls == "glioma" else "."),
+            "  - Mass effect: Mild local compression; evaluate for midline shift on "
+            "the full study.",
+        ]
+        cov = m.get("brain_coverage_pct")
+        if isinstance(cov, (int, float)):
+            lines.append(f"  - Lesion occupies ~{float(cov):.1f}% of the brain area "
+                         "on this slice.")
+    else:
+        lines += [
+            "  - Location: No focal lesion identified.",
+            "  - Size: Not applicable.",
+            "  - Signal characteristics: No abnormal parenchymal signal.",
+            "  - Edema: None.",
+            "  - Mass effect: None; no midline shift.",
+        ]
+    lines += [
+        "- **Impression:**",
+        f"  - {_CLASS_IMPRESSION[cls]}",
+        "",
+        f"> {DISCLAIMER}",
+    ]
+    return "\n".join(lines)

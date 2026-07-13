@@ -114,6 +114,7 @@ except Exception:
     _CANVAS = False
 
 from braintumor import config  # noqa: E402
+from braintumor import clinical_feedback as cf  # noqa: E402
 
 CACHE_DIR = config.OUT_DIR / "clinical_feedback" / "cache"
 CACHE_DIR.mkdir(parents=True, exist_ok=True)
@@ -406,6 +407,28 @@ if out is None:
 
 # ---- Fresh analysis ----
 rj = out["result_json"]
+
+# Adaptive learning: check the clinician-verified LABEL cache on EVERY upload.
+# If this slice (or a near-duplicate) was corrected before, override the model's
+# raw class with the saved human label so a fixed mistake never recurs.
+# Shared cache FIRST: ask the FastAPI backend so a correction made on any machine
+# applies everywhere; fall back to the local cache when the API is unreachable
+# (decoupled - the feature degrades gracefully, it never hard-fails).
+_vhash = cf.ahash(pil)
+_verified = None
+try:
+    _api_hit = _api_call("POST", "/api/lookup-classification", {"image_hash": _vhash})
+    if _api_hit and _api_hit.get("found") and _api_hit.get("result"):
+        _verified = dict(_api_hit["result"], source="shared_api_cache")
+except Exception:
+    _verified = None
+if _verified is None:
+    _verified = cf.lookup_verified_label(pil, image_hash=_vhash)
+if _verified is not None:
+    rj = dict(rj)
+    rj["prediction"] = _verified["label"]
+    rj["confidence"] = float(_verified.get("confidence", 1.0))
+
 top = st.columns(4)
 top[0].metric("Prediction", str(rj["prediction"]).upper())
 top[1].metric("Confidence", f"{rj['confidence']*100:.1f}%")
@@ -413,6 +436,37 @@ seg = rj.get("segmentation_summary") or {}
 top[2].metric("Tumor coverage",
               f"{seg.get('mask_brain_coverage_pct', 0):.1f}% of brain" if rj["is_tumor"] else "-")
 top[3].metric("Segmenter", out.get("seg_method") or "-")
+
+if _verified is not None:
+    _src = ("shared backend cache" if _verified.get("source") == "shared_api_cache"
+            else "local cache")
+    st.success(
+        f"Clinician-verified label from {_src} (perceptual-hash match, distance "
+        f"{_verified.get('dist', 0)}). The classifier was NOT trusted for the class; "
+        f"showing the saved human correction: {str(_verified['label']).upper()}.")
+
+with st.expander("Verify / correct the classification  (adaptive learning)"):
+    _opts = list(config.CLASSES_4)
+    _cur = rj["prediction"] if rj["prediction"] in _opts else _opts[0]
+    _new = st.selectbox("Correct label", _opts, index=_opts.index(_cur),
+                        key="verify_label_sel")
+    if st.button("Save verified label", key="verify_label_btn"):
+        _orig = out["result_json"].get("prediction")
+        cf.save_verified_label(np.asarray(pil), _new, image_hash=_vhash,
+                               original_prediction=_orig)   # local cache + queue
+        _shared = False                                     # sync to shared backend
+        try:
+            _r = _api_call("POST", "/api/verify-classification",
+                           {"image_hash": _vhash, "corrected_label": _new,
+                            "original_prediction": _orig})
+            _shared = bool(_r and _r.get("status") == "ok")
+        except Exception:
+            _shared = False
+        st.success(
+            f"Saved '{_new.upper()}'. Returns instantly on re-upload and staged for "
+            "retraining" + (" (synced to the shared backend cache)." if _shared
+                            else " (local cache saved; backend API not reached)."))
+        st.rerun()
 
 # Navigation via radio (NOT st.tabs): the drawable-canvas is an iframe component
 # and does not receive pointer events when mounted inside an inactive st.tabs
@@ -428,7 +482,55 @@ elif view == "Segmentation":
 elif view == "Probabilities":
     safe_image(out["prob_png"], caption="Class probabilities", placeholder=ASSETS / "no_probabilities.png")
 elif view == "Report":
-    st.markdown(out["report_markdown"])
+    from braintumor.llm_reporter import clinical_report
+    from braintumor.report_pdf import build_report_pdf
+
+    base260 = np.asarray(
+        Image.fromarray(np.asarray(out["image_resized"]).astype(np.uint8)).resize((260, 260)))
+    _mask = out["seg_mask"]
+    mask_img = (np.asarray(_mask) > 0).astype(np.uint8) * 255
+    gradcam_img = out.get("xai_png") or base260
+    overlay_img = overlay_mask(base260, _mask, color=(0, 200, 0), alpha=0.40)
+
+    st.markdown("#### MRI panels")
+    g1, g2 = st.columns(2)
+    with g1:
+        safe_image(base260, caption="1. Original MRI")
+        safe_image(mask_img, caption="3. Segmentation mask")
+    with g2:
+        safe_image(gradcam_img, caption="2. Grad-CAM")
+        safe_image(overlay_img, caption="4. Overlay (mask on MRI)")
+
+    st.markdown("#### Patient details")
+    pc = st.columns(3)
+    p_name = pc[0].text_input("Patient name", "Anonymous", key="rep_name")
+    p_age = pc[1].text_input("Age", "45", key="rep_age")
+    p_gender = pc[2].selectbox("Gender", ["Not specified", "Male", "Female"], key="rep_gender")
+
+    _seg = rj.get("segmentation_summary") or {}
+    _metrics = {
+        "prediction": rj["prediction"], "confidence": rj["confidence"],
+        "brain_coverage_pct": _seg.get("mask_brain_coverage_pct"),
+        "tumor_area_cm2": _seg.get("tumor_area_cm2") or _seg.get("area_cm2"),
+        "tumor_location": _seg.get("location") or _seg.get("quadrant"),
+    }
+    _report_md = clinical_report(
+        _metrics, patient={"name": p_name, "age": p_age, "gender": p_gender})
+
+    st.markdown("#### Structured clinical report")
+    st.markdown(_report_md)
+    with st.expander("Technical pipeline report (raw)"):
+        st.markdown(out["report_markdown"])
+
+    try:
+        _panels = {"1. Original MRI": base260, "2. Grad-CAM": gradcam_img,
+                   "3. Segmentation mask": mask_img, "4. Overlay": overlay_img}
+        _pdf = build_report_pdf(_report_md, _panels)
+        st.download_button("Save report as PDF", data=_pdf,
+                           file_name=f"mindscan_report_{rj['prediction']}.pdf",
+                           mime="application/pdf", key="save_pdf_btn")
+    except Exception as _pe:
+        st.warning(f"PDF export unavailable ({type(_pe).__name__}: {_pe}).")
 
 elif view == "Clinical Verification":
     st.markdown("**Clinical Verification** - paint the TRUE tumor region, then click "

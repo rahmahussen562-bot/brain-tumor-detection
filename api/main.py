@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from braintumor import seg_eval  # noqa: E402
+from braintumor import seg_eval, clinical_feedback  # noqa: E402
 
 app = FastAPI(
     title="MindScan Segmentation Evaluator",
@@ -92,6 +92,59 @@ def learning_velocity(group_by: Optional[str] = "patient_id"):
     {patient_id, model_used, none}."""
     gb = None if (group_by or "").lower() == "none" else group_by
     return seg_eval.learning_velocity(gb)
+
+
+# ---------------------------------------------------------------------------
+# Adaptive learning: clinician-verified classification-label cache + queue
+# ---------------------------------------------------------------------------
+class VerifyLabelRequest(BaseModel):
+    corrected_label: str = Field(..., description="Clinician-verified class label.")
+    image_b64: Optional[str] = Field(None, description="Base64 PNG of the slice (or pass image_hash).")
+    image_hash: Optional[str] = Field(None, description="Precomputed aHash of the slice.")
+    original_prediction: Optional[str] = Field(None, description="What the model predicted.")
+
+
+class LookupLabelRequest(BaseModel):
+    image_b64: Optional[str] = None
+    image_hash: Optional[str] = None
+    max_dist: int = Field(6, description="Max perceptual-hash Hamming distance for a match.")
+
+
+def _hash_from(req) -> str:
+    """Resolve an aHash from an explicit hash or a base64 slice."""
+    if getattr(req, "image_hash", None):
+        return req.image_hash
+    if getattr(req, "image_b64", None):
+        import base64
+        import io
+        import numpy as np
+        from PIL import Image
+        s = req.image_b64.split(",", 1)[-1]
+        arr = np.asarray(Image.open(io.BytesIO(base64.b64decode(s))).convert("L"))
+        return clinical_feedback.ahash(arr)
+    raise HTTPException(status_code=400, detail="Provide image_b64 or image_hash.")
+
+
+@app.post("/api/lookup-classification", tags=["adaptive-learning"])
+def lookup_classification(req: LookupLabelRequest):
+    """Check the clinician-verified label cache BEFORE running inference. Returns
+    the corrected label instantly if this (or a near-duplicate) slice was
+    previously corrected, so a fixed mistake never recurs."""
+    h = _hash_from(req)
+    hit = clinical_feedback.lookup_verified_label(None, image_hash=h, max_dist=req.max_dist)
+    return {"found": hit is not None, "result": hit, "hash": h}
+
+
+@app.post("/api/verify-classification", tags=["adaptive-learning"])
+def verify_classification(req: VerifyLabelRequest):
+    """Persist a clinician-verified class label (aHash-keyed) and stage it in the
+    training queue for the next offline fine-tune."""
+    h = _hash_from(req)
+    record = clinical_feedback.save_verified_label(
+        None, req.corrected_label, image_hash=h,
+        original_prediction=req.original_prediction)
+    return {"status": "ok", "record": record,
+            "training_queue_size": len(clinical_feedback.load_training_queue())}
 
 
 @app.get("/health", tags=["ops"])

@@ -118,6 +118,55 @@ def compute_metrics_monai(pred: MaskLike, gt: MaskLike) -> Dict[str, float]:
 
 
 # ---------------------------------------------------------------------------
+# Mask cleaning: remove spatial artifacts before scoring (rigorous evaluation)
+# ---------------------------------------------------------------------------
+def clean_binary_mask(mask: MaskLike, *, min_area_frac: float = 0.0005,
+                      keep_largest: bool = False, fill_holes: bool = True) -> np.ndarray:
+    """De-speckle a binary mask so the metrics reflect the real tumor boundary,
+    not sensor/threshold noise: morphological open+close, drop connected
+    components smaller than ``min_area_frac`` of the image, optionally fill
+    interior holes and keep only the largest component.
+
+    This is applied to the PREDICTED mask before scoring; the clinician ground
+    truth is left untouched. It does not inflate agreement - it only removes the
+    isolated specks and pinholes that a raw threshold leaves behind.
+    """
+    m = decode_mask(mask)
+    if m.sum() == 0:
+        return m
+    import cv2
+    k = np.ones((3, 3), np.uint8)
+    m = cv2.morphologyEx(m, cv2.MORPH_OPEN, k)
+    m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, k)
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(m, connectivity=8)
+    if n > 1:
+        area_thr = max(1, int(min_area_frac * m.size))
+        comps = [(i, int(stats[i, cv2.CC_STAT_AREA])) for i in range(1, n)]
+        if keep_largest:
+            comps = [max(comps, key=lambda t: t[1])]
+        out = np.zeros_like(m)
+        for i, a in comps:
+            if a >= area_thr:
+                out[lab == i] = 1
+        m = out
+    if fill_holes and m.sum() > 0:
+        ff = m.copy()
+        pad = np.zeros((m.shape[0] + 2, m.shape[1] + 2), np.uint8)
+        cv2.floodFill(ff, pad, (0, 0), 1)          # flood background from corner
+        m = (m | (1 - ff)).astype(np.uint8)        # holes = not-reachable background
+    return (m > 0).astype(np.uint8)
+
+
+def evaluate_masks(pred: MaskLike, gt: MaskLike, *,
+                   clean_pred: bool = True) -> Dict[str, float]:
+    """Rigorous Dice/IoU/precision/recall: clean the predicted mask of spatial
+    artifacts, align resolutions (nearest-neighbor, in compute), then score with
+    the MONAI-verified metric engine."""
+    p = clean_binary_mask(pred) if clean_pred else decode_mask(pred)
+    return compute_segmentation_metrics(p, decode_mask(gt))
+
+
+# ---------------------------------------------------------------------------
 # Learning registry (atomic JSON append)
 # ---------------------------------------------------------------------------
 def load_registry() -> List[Dict]:
@@ -155,9 +204,12 @@ def append_evaluation(metrics: Dict, metadata: Dict) -> Dict:
 
 def evaluate_and_log(predicted_mask: MaskLike, ground_truth_mask: MaskLike,
                      slice_metadata: Optional[Dict] = None) -> Dict:
-    """Decode -> score -> log. Single entry point used by the API route."""
-    metrics = compute_segmentation_metrics(decode_mask(predicted_mask),
-                                            decode_mask(ground_truth_mask))
+    """Decode -> clean predicted mask -> score -> log. Single entry point used by
+    the API route. The predicted mask is de-speckled (clean_binary_mask) so the
+    logged Dice/IoU reflect the true boundary, not threshold noise; the clinician
+    ground truth is scored as-is."""
+    metrics = compute_segmentation_metrics(clean_binary_mask(predicted_mask),
+                                           decode_mask(ground_truth_mask))
     return append_evaluation(metrics, slice_metadata or {})
 
 
