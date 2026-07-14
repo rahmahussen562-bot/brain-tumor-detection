@@ -26,6 +26,7 @@ Backend for the GUI "Clinical Verification Panel". Three responsibilities:
 from __future__ import annotations
 
 import json
+import os
 import shutil
 from datetime import datetime, timezone
 from pathlib import Path
@@ -142,16 +143,18 @@ TRAINING_QUEUE = FEEDBACK_DIR / "training_queue.jsonl"
 
 def stage_for_training(record: Dict) -> None:
     """Append one correction to the append-only training queue (JSONL), so the
-    next offline fine-tune can consume every accumulated clinician correction."""
+    next offline fine-tune can consume every accumulated clinician correction.
+    New entries enter with status='pending' awaiting Clinical-Director review."""
     line = json.dumps(
         {"staged_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-         **record}, default=str)
+         "status": "pending", **record}, default=str)
     with open(TRAINING_QUEUE, "a", encoding="utf-8") as fh:
         fh.write(line + "\n")
 
 
 def load_training_queue() -> List[Dict]:
-    """Load all staged corrections (image hash + verified label) for retraining."""
+    """Load all staged corrections (image hash + verified label) for retraining.
+    Entries written before moderation existed default to status='pending'."""
     if not TRAINING_QUEUE.exists():
         return []
     out: List[Dict] = []
@@ -159,10 +162,54 @@ def load_training_queue() -> List[Dict]:
         ln = ln.strip()
         if ln:
             try:
-                out.append(json.loads(ln))
+                rec = json.loads(ln)
+                rec.setdefault("status", "pending")
+                out.append(rec)
             except Exception:
                 pass
     return out
+
+
+def _write_training_queue(items: List[Dict]) -> None:
+    """Atomically rewrite the queue file (used by moderation actions)."""
+    tmp = TRAINING_QUEUE.with_suffix(".jsonl.tmp")
+    with open(tmp, "w", encoding="utf-8") as fh:
+        for it in items:
+            fh.write(json.dumps(it, default=str) + "\n")
+    os.replace(tmp, TRAINING_QUEUE)
+
+
+def set_queue_status(image_hash: str, status: str) -> int:
+    """Moderate a staged correction: status in {pending, approved, rejected}.
+    Only 'approved' entries are consumed by the offline fine-tune. Returns the
+    number of entries updated."""
+    if status not in ("pending", "approved", "rejected"):
+        raise ValueError("status must be pending|approved|rejected")
+    items = load_training_queue()
+    n = 0
+    for it in items:
+        if it.get("hash") == image_hash:
+            it["status"] = status
+            it["moderated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            n += 1
+    if n:
+        _write_training_queue(items)
+    return n
+
+
+def delete_queue_entry(image_hash: str) -> int:
+    """Permanently remove a staged correction from the queue. Returns count removed."""
+    items = load_training_queue()
+    keep = [it for it in items if it.get("hash") != image_hash]
+    removed = len(items) - len(keep)
+    if removed:
+        _write_training_queue(keep)
+    return removed
+
+
+def approved_training_set() -> List[Dict]:
+    """The director-approved corrections that an offline fine-tune may consume."""
+    return [it for it in load_training_queue() if it.get("status") == "approved"]
 
 
 def save_verified_label(image, corrected_label, *, image_hash: Optional[str] = None,

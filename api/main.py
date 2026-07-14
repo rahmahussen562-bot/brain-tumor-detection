@@ -161,6 +161,33 @@ def training_queue(limit: int = 100):
             "by_corrected_label": by_label, "items": items}
 
 
+class ModerateRequest(BaseModel):
+    image_hash: str = Field(..., description="aHash key of the staged correction.")
+    action: str = Field(..., description="approve | reject | delete")
+
+
+@app.post("/api/moderate-correction", tags=["adaptive-learning"])
+def moderate_correction(req: ModerateRequest):
+    """Clinical-Director moderation of a staged correction. Only 'approved'
+    entries are consumed by the offline fine-tune."""
+    act = (req.action or "").lower()
+    try:
+        if act == "delete":
+            n = clinical_feedback.delete_queue_entry(req.image_hash)
+        elif act in ("approve", "reject"):
+            n = clinical_feedback.set_queue_status(
+                req.image_hash, "approved" if act == "approve" else "rejected")
+        else:
+            raise HTTPException(status_code=400, detail="action must be approve|reject|delete")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Moderation failed: {exc}")
+    return {"status": "ok", "action": act, "affected": n,
+            "queue_size": len(clinical_feedback.load_training_queue()),
+            "approved": len(clinical_feedback.approved_training_set())}
+
+
 @app.get("/health", tags=["ops"])
 def health():
     return {"status": "healthy", "registry": str(seg_eval.REGISTRY_PATH)}

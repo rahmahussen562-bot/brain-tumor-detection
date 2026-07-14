@@ -301,16 +301,258 @@ def _api_call(method, path, payload=None, timeout=4):
 
 
 # ===========================================================================
-# Sidebar
+# Clinical theme (clean light, medical-teal accent)
 # ===========================================================================
-st.sidebar.title("MindScan")
-# Visible build tag: if you do NOT see this in the running app, your Streamlit
-# server is executing a STALE copy - stop it (Ctrl+C) and re-run.
-APP_BUILD = "hardened-2026-06-29 (real-image_to_url + canvas-ref + aHash log + no emoji)"
-st.sidebar.caption(f"build: {APP_BUILD}")
-st.sidebar.caption("Brain Tumor MRI - classification, Grad-CAM, MedSAM segmentation, "
-                   "and clinician-in-the-loop correction.")
+from braintumor import auth  # noqa: E402
+
+APP_BUILD = "clinical-rbac-2026-07 (auth + director dashboard + doctor workspace)"
+
+st.markdown("""
+<style>
+  .stApp{ background:#f8fafc; }
+  section[data-testid="stSidebar"]{ background:#fff; border-right:1px solid #e2e8f0; }
+  h1,h2,h3{ color:#1e293b; letter-spacing:-.01em; }
+  .ms-login{ max-width:440px; margin:5vh auto 0; }
+  .ms-dot{ display:block; width:58px; height:58px; margin:0 auto; border-radius:16px;
+           background:linear-gradient(135deg,#0d9488,#10b981); color:#fff;
+           font:800 24px/58px "Segoe UI",sans-serif; text-align:center; }
+  .ms-badge{ display:inline-block; padding:7px 15px; border-radius:999px;
+             font-weight:700; font-size:13px; margin-right:8px; }
+  .b-pred{ background:#ccfbf1; color:#0f766e; }
+  .b-conf{ background:#dbeafe; color:#1e40af; }
+  .b-cov { background:#fef3c7; color:#92400e; }
+  .b-seg { background:#f1f5f9; color:#334155; }
+  .b-role{ background:#1e293b; color:#fff; }
+  .b-ok  { background:#d1fae5; color:#065f46; }
+  div[data-testid="stMetricValue"]{ color:#0d9488; font-weight:700; }
+  .stButton>button{ border-radius:10px; font-weight:600; }
+  .ms-note{ color:#64748b; font-size:13px; }
+</style>
+""", unsafe_allow_html=True)
+
+
+# ===========================================================================
+# Authentication gate - demonstration RBAC + audit trail (NOT HIPAA-certified)
+# ===========================================================================
+def _do_logout():
+    u = st.session_state.get("user") or {}
+    if u:
+        auth.log_event(u.get("username", "?"), "logout", "")
+    for k in ("logged_in", "user", "hash", "out", "from_cache"):
+        st.session_state.pop(k, None)
+
+
+def render_login():
+    st.markdown('<div class="ms-login">', unsafe_allow_html=True)
+    st.markdown('<span class="ms-dot">M</span>', unsafe_allow_html=True)
+    st.markdown("<h2 style='text-align:center;margin:14px 0 2px'>MindScan Clinical</h2>"
+                "<p style='text-align:center;color:#64748b;margin-top:0'>"
+                "Secure sign-in &middot; Brain-Tumor MRI Decision Support</p>",
+                unsafe_allow_html=True)
+    with st.form("login_form"):
+        username = st.text_input("Username", placeholder="director / radiologist")
+        password = st.text_input("Password", type="password")
+        ok = st.form_submit_button("Sign in", type="primary", use_container_width=True)
+    if ok:
+        user = auth.authenticate(username, password)
+        if user:
+            st.session_state["logged_in"] = True
+            st.session_state["user"] = user
+            st.rerun()
+        st.error("Invalid credentials. The attempt has been recorded in the audit trail.")
+    with st.expander("Demo credentials (research prototype)"):
+        st.markdown("**Clinical Director** &nbsp;`director` / `MindScan#2026`  \n"
+                    "**Radiologist** &nbsp;`radiologist` / `Radiology#2026`")
+        st.caption("Role-based access control with a salted-PBKDF2 password store and an "
+                   "append-only audit trail. This is a research prototype - it is NOT a "
+                   "HIPAA-certified system.")
+    st.markdown('</div>', unsafe_allow_html=True)
+    st.stop()
+
+
+if not st.session_state.get("logged_in"):
+    render_login()
+
+USER = st.session_state["user"]
+ROLE = USER["role"]
+
+
+# ===========================================================================
+# Shared data helpers (all read REAL persisted records - nothing simulated)
+# ===========================================================================
+def _registry_rows():
+    from braintumor import seg_eval as se
+    recs = sorted(se.load_registry(), key=lambda r: r.get("timestamp", ""))
+    return [{"timestamp": str(r.get("timestamp") or "")[:19],
+             "patient_id": r.get("patient_id"),
+             "model_used": r.get("model_used"),
+             "dice": (r.get("metrics") or {}).get("dice"),
+             "iou": (r.get("metrics") or {}).get("iou"),
+             "success": bool(r.get("success"))} for r in recs]
+
+
+# ===========================================================================
+# MANAGER / CLINICAL DIRECTOR dashboard
+# ===========================================================================
+def render_manager_dashboard():
+    from braintumor import seg_eval as se
+
+    with st.sidebar:
+        st.markdown("### MindScan")
+        st.markdown('<span class="ms-badge b-role">CLINICAL DIRECTOR</span>',
+                    unsafe_allow_html=True)
+        st.caption(USER["display_name"])
+        st.divider()
+        page = st.radio("Dashboard", ["Learning & Velocity", "Retraining Queue",
+                                      "Audit Trail", "Raw Log Inspector"])
+        st.divider()
+        st.caption(f"build: {APP_BUILD}")
+        if st.button("Sign out", use_container_width=True):
+            _do_logout()
+            st.rerun()
+
+    rows = _registry_rows()
+    queue = cf.load_training_queue()
+
+    # ---------------- Learning & Velocity ----------------
+    if page == "Learning & Velocity":
+        st.title("Learning & Velocity")
+        st.caption("Live ML performance tracking, computed from the evaluation registry. "
+                   "Every value below is measured - nothing is simulated.")
+        if not rows:
+            st.info("No evaluations recorded yet. Once a radiologist submits a brush "
+                    "correction, the measured Dice/IoU series will appear here.")
+        else:
+            vel = se.learning_velocity(group_by="patient_id")
+            ov = vel.get("overall") or {}
+            dice_vals = [r["dice"] for r in rows if isinstance(r["dice"], (int, float))]
+            k = st.columns(4)
+            k[0].metric("Evaluations", len(rows))
+            k[1].metric("Mean Dice", f"{(sum(dice_vals)/len(dice_vals)):.3f}" if dice_vals else "-")
+            k[2].metric("Success rate", f"{(sum(r['success'] for r in rows)/len(rows))*100:.0f}%",
+                        help="Share of evaluations at Dice >= 0.70")
+            k[3].metric("Learning velocity", f"{ov.get('mean_delta', 0):+.4f}",
+                        delta=f"net {ov.get('net_gain', 0):+.3f}",
+                        help="Mean step-change in Dice per successive clinician correction")
+
+            st.subheader("Dice evolution over successive evaluations")
+            st.line_chart({"Dice": [r["dice"] for r in rows],
+                           "IoU": [r["iou"] for r in rows]}, color=["#0d9488", "#94a3b8"])
+
+            st.subheader("Velocity by patient")
+            groups = (vel.get("groups") or {})
+            vrows = [{"patient": p, "evaluations": g.get("n"),
+                      "mean step (velocity)": g.get("mean_delta"),
+                      "net gain": g.get("net_gain"), "improving": g.get("improving")}
+                     for p, g in groups.items()]
+            if vrows:
+                st.dataframe(vrows, use_container_width=True, hide_index=True)
+
+        st.divider()
+        st.subheader("Training-run telemetry")
+        st.warning("No offline fine-tuning run has been executed yet, so there is no "
+                   "epoch/throughput telemetry to plot. Training speed (epochs, "
+                   "samples/second) will populate here only after a real run is "
+                   "triggered from the Retraining Queue - we do not display simulated "
+                   "training curves.")
+
+    # ---------------- Retraining Queue ----------------
+    elif page == "Retraining Queue":
+        st.title("Retraining Queue")
+        st.caption("Corrections submitted by radiologists. Only entries you APPROVE are "
+                   "consumed by the offline fine-tune.")
+        pend = [q for q in queue if q.get("status") == "pending"]
+        appr = [q for q in queue if q.get("status") == "approved"]
+        rej = [q for q in queue if q.get("status") == "rejected"]
+        k = st.columns(4)
+        k[0].metric("Total staged", len(queue))
+        k[1].metric("Pending review", len(pend))
+        k[2].metric("Approved", len(appr))
+        k[3].metric("Rejected", len(rej))
+
+        if not queue:
+            st.info("The queue is empty. Radiologist corrections will appear here for review.")
+        else:
+            for q in list(reversed(queue))[:40]:
+                h = q.get("hash", "")
+                c = st.columns([3, 2, 2, 1, 1, 1])
+                c[0].markdown(f"**{str(q.get('corrected_label','?')).upper()}** "
+                              f"<span class='ms-note'>was {q.get('original_prediction') or '-'}"
+                              f"</span>", unsafe_allow_html=True)
+                c[1].markdown(f"<span class='ms-note'>{str(q.get('staged_at') or '')[:19]}"
+                              f"</span>", unsafe_allow_html=True)
+                badge = {"approved": "b-ok", "rejected": "b-cov"}.get(q.get("status"), "b-seg")
+                c[2].markdown(f"<span class='ms-badge {badge}'>{q.get('status','pending')}"
+                              f"</span>", unsafe_allow_html=True)
+                if c[3].button("OK", key=f"ap_{h}", help="Approve for retraining"):
+                    cf.set_queue_status(h, "approved")
+                    auth.log_event(USER["username"], "approve_correction", h)
+                    st.rerun()
+                if c[4].button("No", key=f"rj_{h}", help="Reject"):
+                    cf.set_queue_status(h, "rejected")
+                    auth.log_event(USER["username"], "reject_correction", h)
+                    st.rerun()
+                if c[5].button("Del", key=f"dl_{h}", help="Delete permanently"):
+                    cf.delete_queue_entry(h)
+                    auth.log_event(USER["username"], "delete_correction", h)
+                    st.rerun()
+
+        st.divider()
+        st.subheader("Offline fine-tuning")
+        st.caption(f"{len(appr)} approved correction(s) available to the batch trainer.")
+        if st.button("Trigger offline fine-tune on approved corrections", type="primary"):
+            if not appr:
+                st.warning("No approved corrections. Approve at least one entry first.")
+            else:
+                try:
+                    from braintumor.segmentation import train_unet_from_feedback
+                    with st.spinner("Running offline batch fine-tune..."):
+                        res = train_unet_from_feedback(min_samples=1)
+                    auth.log_event(USER["username"], "trigger_finetune",
+                                   f"approved={len(appr)}")
+                    st.success("Fine-tune completed.")
+                    st.json(res)
+                except Exception as exc:
+                    st.error(f"Fine-tune could not run: {type(exc).__name__}: {exc}")
+                    st.caption("The batch trainer consumes accumulated clinician MASKS "
+                               "(not labels alone) and requires TensorFlow. This is "
+                               "reported honestly rather than faked.")
+
+    # ---------------- Audit Trail ----------------
+    elif page == "Audit Trail":
+        st.title("Audit Trail")
+        st.caption("Append-only record of every sign-in and privileged action.")
+        entries = auth.read_audit(300)
+        if not entries:
+            st.info("No audit entries yet.")
+        else:
+            st.dataframe(entries, use_container_width=True, hide_index=True, height=460)
+
+    # ---------------- Raw Log Inspector ----------------
+    else:
+        st.title("Raw Log Inspector")
+        st.caption("The only surface where raw records are exposed, by design.")
+        t1, t2 = st.tabs(["Evaluation registry", "Training queue"])
+        with t1:
+            st.json(_registry_rows() or {"records": []})
+        with t2:
+            st.json(queue or {"queue": []})
+
+    st.stop()
+
+
+if ROLE == "manager":
+    render_manager_dashboard()
+
+
+# ===========================================================================
+# RADIOLOGIST / DOCTOR - sidebar (no system logs, no retraining mechanics)
+# ===========================================================================
 with st.sidebar:
+    st.markdown("### MindScan")
+    st.markdown('<span class="ms-badge b-pred">RADIOLOGIST</span>', unsafe_allow_html=True)
+    st.caption(USER["display_name"])
+    st.divider()
     if st.button("Load / reload models"):
         get_pipeline.clear()
     pipe = get_pipeline()
@@ -322,62 +564,64 @@ with st.sidebar:
                 f"({'+ fusion' if len(pipe.sources) > 1 else 'single'})")
     st.markdown(f"**Brush canvas:** {'available' if _CANVAS else 'not installed'}")
     if not pipe._sam.available:
-        st.info("MedSAM not installed - using the core-seed fallback. "
-                "`pip install transformers` (+ a MedSAM id) for SOTA masks.")
+        st.info("MedSAM not installed - using the core-seed fallback.")
     if not _CANVAS:
         st.info("`pip install streamlit-drawable-canvas` to enable the brush tool.")
-
-    with st.expander("Admin / Judges View - retraining queue"):
-        st.caption("Human-in-the-loop corrections accumulating for the next offline "
-                   "fine-tune. Served by the FastAPI backend (/api/training-queue); "
-                   "falls back to the local queue when the API is offline.")
-        _tq, _src = None, "local queue"
-        try:
-            _tq = _api_call("GET", "/api/training-queue")
-            _src = "shared backend"
-        except Exception:
-            _tq = None
-        if not _tq:
-            _local = cf.load_training_queue()
-            _tq = {"total": len(_local),
-                   "label_changed": sum(1 for r in _local if r.get("label_changed")),
-                   "by_corrected_label": {},
-                   "items": list(reversed(_local))[:100]}
-        jc1, jc2 = st.columns(2)
-        jc1.metric("Corrections", _tq.get("total", 0))
-        jc2.metric("Label changes", _tq.get("label_changed", 0))
-        st.caption(f"source: {_src}")
-        if _tq.get("by_corrected_label"):
-            st.write("By corrected label:", _tq["by_corrected_label"])
-        _items = _tq.get("items") or []
-        if _items:
-            _rows = [{"corrected": r.get("corrected_label"),
-                      "was": r.get("original_prediction"),
-                      "changed": bool(r.get("label_changed")),
-                      "staged_at": str(r.get("staged_at") or r.get("timestamp") or "")[:19]}
-                     for r in _items]
-            try:
-                st.dataframe(_rows, use_container_width=True, height=200)
-            except Exception:
-                st.json(_rows)
-        else:
-            st.info("No corrections staged yet. After an analysis, use "
-                    "'Verify / correct the classification' to add one.")
-
     st.divider()
     st.caption("Research/education tool. NOT a medical diagnosis. All findings must "
                "be confirmed by a qualified clinician.")
+    if st.button("Sign out", use_container_width=True):
+        _do_logout()
+        st.rerun()
 
 
 # ===========================================================================
-# Main
+# DOCTOR - unified reports page
 # ===========================================================================
-st.title("MindScan - Advanced Brain Tumor MRI Analysis")
+def render_reports_page():
+    st.title("Reports")
+    st.caption("Past scan evaluations recorded for this deployment.")
+    rows = _registry_rows()
+    if not rows:
+        st.info("No scans have been evaluated yet. Complete a scan in the Clinical "
+                "Workspace and submit a verification to populate this table.")
+    else:
+        st.dataframe(list(reversed(rows)), use_container_width=True, hide_index=True,
+                     height=340)
+        st.caption("The certified PDF is generated per-scan in the Clinical Workspace "
+                   "(source images are not retained in this registry).")
 
-up = st.file_uploader("Upload an MRI slice",
+    with st.expander("AI Co-Pilot - live interpretation of segmentation quality"):
+        if st.button("Generate interpretation"):
+            try:
+                report = _api_call("GET", "/api/segmentation-report")
+            except Exception:
+                from braintumor import seg_eval as se
+                report = se.neck_skull_report()
+            try:
+                from braintumor.llm_reporter import segmentation_insight
+                with st.spinner("Consulting the clinical co-pilot..."):
+                    txt = segmentation_insight(report)
+                with st.chat_message("assistant"):
+                    st.markdown(txt)
+            except Exception as exc:
+                st.error(f"Co-pilot unavailable: {type(exc).__name__}: {exc}")
+    st.stop()
+
+
+# ===========================================================================
+# DOCTOR - clinical workspace
+# ===========================================================================
+st.title("Clinical MRI Scanner Workspace")
+nav = st.radio("Navigation", ["Clinical Workspace", "Reports"],
+               horizontal=True, label_visibility="collapsed", key="doc_nav")
+if nav == "Reports":
+    render_reports_page()
+
+up = st.file_uploader("Drag and drop an MRI slice (JPG / PNG / BMP / TIFF)",
                       type=["jpg", "jpeg", "png", "bmp", "tif", "tiff"])
 if up is None:
-    st.info("Upload an MRI image to begin.")
+    st.info("Upload an MRI image to begin the analysis.")
     st.stop()
 
 try:
@@ -467,13 +711,16 @@ if _verified is not None:
     rj["prediction"] = _verified["label"]
     rj["confidence"] = float(_verified.get("confidence", 1.0))
 
-top = st.columns(4)
-top[0].metric("Prediction", str(rj["prediction"]).upper())
-top[1].metric("Confidence", f"{rj['confidence']*100:.1f}%")
 seg = rj.get("segmentation_summary") or {}
-top[2].metric("Tumor coverage",
-              f"{seg.get('mask_brain_coverage_pct', 0):.1f}% of brain" if rj["is_tumor"] else "-")
-top[3].metric("Segmenter", out.get("seg_method") or "-")
+_cov = (f"{seg.get('mask_brain_coverage_pct', 0):.1f}% of brain"
+        if rj.get("is_tumor") else "no tumor detected")
+st.markdown(
+    "<div style='margin:4px 0 18px'>"
+    f"<span class='ms-badge b-pred'>PREDICTION &nbsp;{str(rj['prediction']).upper()}</span>"
+    f"<span class='ms-badge b-conf'>CONFIDENCE &nbsp;{rj['confidence']*100:.1f}%</span>"
+    f"<span class='ms-badge b-cov'>TUMOR COVERAGE &nbsp;{_cov}</span>"
+    f"<span class='ms-badge b-seg'>SEGMENTER &nbsp;{out.get('seg_method') or '-'}</span>"
+    "</div>", unsafe_allow_html=True)
 
 if _verified is not None:
     _src = ("shared backend cache" if _verified.get("source") == "shared_api_cache"
