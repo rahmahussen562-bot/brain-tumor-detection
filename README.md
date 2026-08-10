@@ -284,3 +284,5 @@ Human-in-the-Loop Clinical Reporting. DEPI / EUI, 2026.
 *MindScan is a research and educational prototype. It is not a medical device and
 must not be used for diagnosis. All predictions and masks require confirmation by
 a qualified clinician.*
+#   M i n d s c a n - b r a i n - T u m o r  
+ 
