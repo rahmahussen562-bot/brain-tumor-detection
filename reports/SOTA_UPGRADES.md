@@ -1,6 +1,6 @@
 # State-of-the-Art Upgrades — Implementation & Integrity Notes
 
-Three research-grade modules were injected into the existing MindScan pipeline.
+Three research-grade modules were injected into the existing AdaptiveScan pipeline.
 This memo records exactly what was built, how to activate each, and — importantly
 for a peer-reviewed submission — where scientific honesty bounds the claims.
 
@@ -68,7 +68,7 @@ report pixel-level U-Net margins on this dataset without that training data.
   stores the source image, physician mask, the model's initial prediction and the
   corrected label/metrics for future fine-tuning / active learning.
 - **Dynamic report** (`generate_markdown_report(..., verified=True, corrected=True)`):
-  header switches from *"MindScan Auto-Generated"* to *"Clinician Verified and
+  header switches from *"AdaptiveScan Auto-Generated"* to *"Clinician Verified and
   Corrected Report"* with a verification banner.
 
 **Status:** backend implemented + verified (mask recompute, logging round-trip,

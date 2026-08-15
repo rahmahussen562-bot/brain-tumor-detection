@@ -1,5 +1,5 @@
 %% ===========================================================================
-%% MindScan --- IEEE conference manuscript (Overleaf-ready, complete).
+%% AdaptiveScan --- IEEE conference manuscript (Overleaf-ready, complete).
 %% Compiles with: IEEEtran + amsmath + graphicx + booktabs + multirow +
 %%                algorithm + algpseudocode + tikz + listings + hyperref.
 %% Figures expected in ./figures/ : class_distribution.png, sample_grid.png
@@ -38,7 +38,7 @@
 
 \begin{document}
 
-\title{MindScan: A Decoupled Parallel Multi-Pathway Architecture for
+\title{AdaptiveScan: A Decoupled Parallel Multi-Pathway Architecture for
 Resilient Brain-Tumor MRI Classification, Weakly-Supervised Localization,
 and Human-in-the-Loop Clinical Reporting}
 
@@ -56,7 +56,7 @@ localization in a single forward path, so an attention drift in the classifier
 propagates into the localization stage and corrupts every downstream artifact,
 a failure we term an attention cascade. Public four-class benchmarks aggravate
 the problem with label noise that inflates reported accuracy. We present
-MindScan, a decoupled parallel multi-pathway architecture in which
+AdaptiveScan, a decoupled parallel multi-pathway architecture in which
 classification and localization run as independent, simultaneously initiated
 checkpoints over the same MRI slice and are combined only at the output by a
 structured payload builder. The classification pathway is a dual-backbone
@@ -839,7 +839,7 @@ patient-keyed.
 % ===========================================================================
 \section{Conclusion}\label{sec:conclusion}
 
-We presented MindScan, a decoupled parallel multi-pathway system for brain-tumor
+We presented AdaptiveScan, a decoupled parallel multi-pathway system for brain-tumor
 MRI that keeps classification and localization independent and merges them only in
 a structured payload. An honest, audit-driven training protocol raises the
 classifier from a 90\% baseline to 94.9\% test accuracy (92.75\%, SD 0.61\%

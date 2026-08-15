@@ -76,7 +76,7 @@ class LLMConfig:
 
 _OPENROUTER = "https://openrouter.ai/api/v1"
 _GROQ = "https://api.groq.com/openai/v1"
-_OR_HEADERS = {"HTTP-Referer": "https://mindscan.local", "X-Title": "MindScan"}
+_OR_HEADERS = {"HTTP-Referer": "https://mindscan.local", "X-Title": "AdaptiveScan"}
 
 
 def default_providers() -> List[LLMConfig]:

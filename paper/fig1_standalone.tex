@@ -1,0 +1,46 @@
+%% ===========================================================================
+%% fig1_standalone.tex -- compile this ALONE to test / export Figure 1.
+%%
+%%   pdflatex fig1_standalone.tex      -> fig1_standalone.pdf (cropped)
+%%
+%% The resulting PDF can be dropped straight into the paper, or the paper can
+%% \input{fig1_tikz} directly (see the figure snippet at the bottom of this file).
+%% ===========================================================================
+\documentclass[border=4pt]{standalone}
+
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,shapes.geometric,shadows}
+
+\begin{document}
+\input{fig1_tikz}
+\end{document}
+
+%% ===========================================================================
+%% PASTE-READY IEEE FIGURE (single column). Put this in activeclinician.tex,
+%% and ensure the preamble carries:
+%%
+%%   \usepackage{tikz}
+%%   \usetikzlibrary{arrows.meta,positioning,calc,shapes.geometric,shadows}
+%%
+%% ---------------------------------------------------------------------------
+%% \begin{figure}[!t]
+%% \centering
+%% \resizebox{\columnwidth}{!}{\input{fig1_tikz}}
+%% \caption{Unified pipeline of the ActiveClinician framework. The input MRI
+%% slice is audited for skull artifacts, then forked into two streams that share
+%% no intermediate edge: a classification stream (EfficientNet-B2, yielding
+%% Grad-CAM evidence) and an independent MedSAM segmentation stream (yielding the
+%% boundary mask $\mathbf{M}$). Because the localization stream never consumes the
+%% classifier's attention, an activation error cannot cascade into the boundary.
+%% Both outputs converge only at the radiologist interface, where a brush
+%% correction produces the expert boundary $\mathbf{Y}$; the evaluation registry
+%% scores the pre-correction agreement and the learning velocity $\nu$, and the
+%% retraining queue accumulates approved pairs. The dashed loopback (orange)
+%% returns the curated corpus $\mathcal{S}$ to the segmentation stream, closing
+%% the adaptive human-in-the-loop cycle.}
+%% \label{fig:arch}
+%% \end{figure}
+%% ---------------------------------------------------------------------------

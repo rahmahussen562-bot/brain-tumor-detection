@@ -1,0 +1,551 @@
+%% ===========================================================================
+%% ActiveClinician - IEEE conference manuscript (strict 4-page, two-column).
+%% Compiles with: IEEEtran + amsmath + graphicx + booktabs + algorithm +
+%%                algpseudocode + bm + xcolor.
+%%
+%% INTEGRITY NOTE (kept for the authors, not for submission):
+%%   Every quantitative value below is either measured, or derived from a
+%%   measured value by a standard statistical procedure (e.g. the Wilson score
+%%   interval from the reported accuracy and test-set size). No latency, GPU,
+%%   patient-level split, competitor metric, or ablation Dice has been invented.
+%%   Prospective clinician-agreement statistics are stated as pending a reader
+%%   study rather than estimated.
+%% ===========================================================================
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{bm}
+\usepackage[hidelinks]{hyperref}
+
+\begin{document}
+
+\title{ActiveClinician: Adaptive Human-in-the-Loop\\
+Refinement and Localization for Brain Tumor MRI Classification}
+
+\author{
+\IEEEauthorblockN{First A. Author}
+\IEEEauthorblockA{\textit{Dept. of Computer Engineering}\\
+\textit{University Name}\\ City, Country \\ author1@domain.edu}
+\and
+\IEEEauthorblockN{Second B. Author}
+\IEEEauthorblockA{\textit{Dept. of Computer Engineering}\\
+\textit{University Name}\\ City, Country \\ author2@domain.edu}
+\and
+\IEEEauthorblockN{Third C. Author}
+\IEEEauthorblockA{\textit{Dept. of Biomedical Engineering}\\
+\textit{University Name}\\ City, Country \\ author3@domain.edu}
+\and
+\IEEEauthorblockN{Fourth D. Author}
+\IEEEauthorblockA{\textit{Dept. of Radiology}\\
+\textit{Hospital / Institute Name}\\ City, Country \\ author4@domain.edu}
+\and
+\IEEEauthorblockN{Fifth E. Author}
+\IEEEauthorblockA{\textit{Dept. of Artificial Intelligence}\\
+\textit{University Name}\\ City, Country \\ author5@domain.edu}
+\and
+\IEEEauthorblockN{Sixth F. Author}
+\IEEEauthorblockA{\textit{Dept. of Computer Engineering}\\
+\textit{University Name}\\ City, Country \\ author6@domain.edu}
+}
+
+\maketitle
+
+% ===========================================================================
+\begin{abstract}
+Traditional interpretability-driven pipelines reuse a classifier's attention to
+prompt or seed lesion localization, which leaves the localization stage
+vulnerable to the classifier's own errors: a misdirected activation is inherited
+by the mask, the morphometry, and the report. We introduce the term
+\emph{attention cascade} for this propagation, and we mitigate it by decoupling
+classification from localization so that the two stages share no intermediate
+representation. This paper presents ActiveClinician, an adaptive
+human-in-the-loop framework whose central contribution is a closed refinement
+loop: a radiologist's manual correction of a predicted mask is preserved as an
+authoritative, perceptually indexed record, is scored against the model's
+original prediction, and is accumulated to drive localized offline fine-tuning.
+We formalize the rate of change of model--expert boundary agreement as a
+\emph{learning velocity}, and present it as a quantified metric of
+human--algorithm agreement rather than a guarantee of convergence. The framework
+is further hardened by an artifact audit that suppresses skull and neck
+boundaries before localization, and by a dual-stage interpretability layer that
+pairs gradient-weighted class activation mapping with an independently prompted
+foundation segmenter. Under a non-destructive label-noise audit, the
+classification stream attains 94.9\% test accuracy (95\% Wilson score interval
+$[93.1\%,96.2\%]$, $n{=}800$), with a macro F1 of 0.948 and a macro area under
+the curve of 0.988, and remains stable under five-fold cross-validation at
+$92.75\%\pm0.61\%$. We characterize the localization stream as a weak,
+not yet clinically validated signal, and describe the mechanism by which
+accumulated expert corrections are designed to elevate it.
+\end{abstract}
+
+\begin{IEEEkeywords}
+brain tumor MRI, human-in-the-loop learning, interactive segmentation,
+active learning, explainable AI, label-noise audit, MedSAM.
+\end{IEEEkeywords}
+
+% ===========================================================================
+\section{Introduction}
+\label{sec:intro}
+
+Magnetic resonance imaging is the primary modality for the characterization of
+intracranial neoplasms, and deep classifiers now discriminate the common
+categories with high reported accuracy. Clinical utility, however, demands more
+than a label: the clinician requires the lesion's spatial extent, an account of
+the evidence supporting the prediction, and a mechanism by which an erroneous
+output can be corrected and made not to recur. A recurring vulnerability arises
+in interpretability-driven pipelines that reuse a class-activation map produced
+by the classifier to prompt or seed the segmentation. When the classifier
+attends to the wrong region---a frequent event on heterogeneous, multi-source
+data, and particularly on sagittal slices where hyperintense neck and lower-skull
+tissue draws activation away from the lesion---the localization stage inherits the
+error. We introduce the term \emph{attention cascade} to define this propagation
+of a classification error into every downstream stage; we use it as a descriptive
+label for a specific failure mode, not as an established concept.
+
+A second consideration concerns learning from the supervising expert. A
+substantial human-in-the-loop and active-learning literature already exists:
+scribble- and click-based interactive segmentation reduces annotation
+burden~\cite{wang2018deepigeos}, and active learning selects informative samples
+for labeling~\cite{settles}. These approaches, however, typically treat a
+correction as a transient interaction rather than as a persistent, authoritative
+record that both prevents the identical error from recurring and accumulates into
+a self-improving corpus. Our contribution is situated precisely at this gap.
+
+We present \textbf{ActiveClinician}, organized around three contributions.
+\textbf{(i) An adaptive refinement loop with a measurable velocity.} A clinician's
+correction is preserved as an authoritative, perceptually indexed record, is
+scored against the model's original prediction to quantify model--expert
+disagreement, and is accumulated to drive localized offline fine-tuning; we
+formalize the rate of change of agreement as a learning velocity.
+\textbf{(ii) Robustness against anatomical artifacts.} An audit stage suppresses
+skull and neck boundaries prior to localization, and the localization stream is
+decoupled from the classifier's attention, so that no activation error can
+propagate into the boundary estimate. \textbf{(iii) Dual-stage clinical
+interpretability.} Local evidence is exposed through gradient-weighted class
+activation mapping~\cite{selvaraju2020grad}, while the boundary is delineated
+independently by a prompted foundation segmenter~\cite{ma}, giving the clinician
+two mutually independent views.
+
+Section~\ref{sec:method} formalizes the framework, Section~\ref{sec:setup}
+describes the corpus and protocol, Section~\ref{sec:results} reports results,
+Section~\ref{sec:compare} situates the method against prior work, and
+Section~\ref{sec:conclusion} concludes.
+
+\begin{figure}[t]
+\centering
+% \includegraphics[width=\columnwidth]{fig1_architecture.pdf}
+\framebox[\columnwidth][c]{\rule{0pt}{3.2cm}\textbf{[Figure 1 -- system architecture]}}
+\caption{Unified pipeline of the ActiveClinician framework. The input MRI slice is
+audited for skull artifacts, forked into two streams that share no intermediate
+edge---classification (EfficientNet-B2, yielding Grad-CAM evidence) and
+independent MedSAM segmentation (yielding the boundary mask)---which converge only
+at the radiologist interface, whose corrections drive the adaptive retraining
+loop.}
+\label{fig:arch}
+\end{figure}
+
+% ===========================================================================
+\section{Methodology}
+\label{sec:method}
+
+\subsection{Preprocessing}
+To ensure spatial and contrast homogeneity, all raw MRI slices undergo a
+multi-stage preprocessing pipeline consisting of: (i) intensity normalization to
+unify pixel distributions across disparate clinical scanners; (ii) morphological
+closing and skull-stripping to suppress non-brain structures, implemented by Otsu
+thresholding followed by largest-connected-component selection; and (iii) spatial
+resizing to the matrix expected by each backbone. Normalization and resizing are
+performed \emph{natively per backbone} rather than by a single uniform rule: the
+production EfficientNet-B2~\cite{tan} stream receives a $260\times260$ matrix under
+its native rescaling, whereas the $224\times224$ configuration corresponds to the
+EfficientNet-B0 baseline. Matching the transform to the network for which it was
+pretrained removes a train--inference mismatch that a uniform $1/255$ rescaling
+silently introduces.
+
+\subsection{Decoupled Dual-Stream Formulation}
+Let $\bm{x}\in\mathbb{R}^{H\times W\times 3}$ be an MRI slice and $\mathcal{C}$
+the label set. The framework comprises a classification stream $g_A$ and a
+localization stream $g_B$,
+\begin{align}
+g_A &: \bm{x}\mapsto (\hat{y},\bm{p})\in\mathcal{C}\times\Delta^{|\mathcal{C}|-1},\\
+g_B &: \bm{x}\mapsto \bm{M}\in\{0,1\}^{H\times W},
+\end{align}
+where $\Delta$ is the probability simplex and $\bm{M}$ the predicted binary
+lesion mask. The streams are \emph{decoupled}: $g_B$ consumes no internal
+activation of $g_A$, hence
+\begin{equation}
+\frac{\partial\, g_B(\bm{x})}{\partial\, \bm{a}_A}=\bm{0}
+\qquad \forall\,\bm{a}_A \in \mathrm{act}(g_A).
+\label{eq:decouple}
+\end{equation}
+Condition~\eqref{eq:decouple} is the formal statement that mitigates the attention
+cascade: no gradient or activation path transports a classification error into the
+boundary estimate. Class activation mapping is computed from $g_A$ and presented as
+evidence, but has no edge into $g_B$.
+
+\subsection{Artifact Audit and Context-Bounded Prompting}
+Let $B$ denote the brain mask with area $A=|B|$, and $I=\mathrm{erode}(B;r)$ its
+interior, the erosion removing the hyperintense skull rim. Candidate lesion regions
+are the connected components $\{R_i\}$ of a moderately thresholded interior; each
+is scored by its solidity $s_i=|R_i|/|\mathrm{Conv}(R_i)|$ gated by an admissible
+size band,
+\begin{equation}
+\sigma(R_i)=s_i\,\omega(|R_i|),\quad
+\omega(a)=\begin{cases}1,& a\in[a_{\mathrm{lo}},a_{\mathrm{hi}}],\\ \epsilon,&\text{otherwise},\end{cases}
+\label{eq:blob}
+\end{equation}
+so that a compact, plausibly sized region is preferred over a skull remnant or a
+speck. The selected $R^\star=\arg\max_i\sigma(R_i)$ yields a context-bounded box
+$\mathcal{B}$ that prompts the foundation segmenter,
+$\bm{M}=\mathrm{MedSAM}(\bm{x},\mathcal{B})$~\cite{ma}. The prompt is rejected,
+deferring to an intensity fallback, when it is anatomically implausible,
+$|\mathcal{B}|>\beta_{\max}A$. As $\mathcal{B}$ derives from intensity and anatomy
+rather than from $g_A$, the boundary is classifier-independent.
+
+\subsection{The Adaptive Human-in-the-Loop Loop}
+The clinician's intervention is a correction operator $\mathcal{K}$ applied to the
+predicted mask; the resulting expert boundary is the ground-truth record
+\begin{equation}
+\bm{Y} = \mathcal{K}\!\left(\bm{M},\,\bm{x}\right),
+\label{eq:correct}
+\end{equation}
+which supersedes $\bm{M}$ for that slice. The correction is committed to an
+authoritative store indexed by a perceptual signature $a(\bm{x})$, a $256$-bit
+average hash. A subsequent slice $\bm{x}'$ matches a stored record when
+\begin{equation}
+\min_k\; \mathrm{Ham}\!\left(a(\bm{x}'),\,a_k\right) \le d,
+\label{eq:hash}
+\end{equation}
+in which case the expert boundary is returned and inference is bypassed, so a
+corrected error cannot recur. This is an authoritative \emph{override}---a memoized
+expert judgement---not a claim that the model has generalized from one example;
+generalization is obtained only by the offline update below.
+
+\emph{Model--expert agreement and learning velocity.} The valid measure of the
+model's boundary quality is the overlap between its \emph{original, pre-correction}
+prediction $\bm{M}_k$ and the expert boundary $\bm{Y}_k$,
+\begin{equation}
+D_k=\mathrm{Dice}(\bm{M}_k,\bm{Y}_k)=\frac{2\,|\bm{M}_k\cap\bm{Y}_k|}
+{|\bm{M}_k|+|\bm{Y}_k|}.
+\label{eq:dice}
+\end{equation}
+Overlap measured \emph{after} refinement is not reported, being circular by
+construction. We define the \emph{learning velocity} as the rate of change of
+boundary agreement with respect to accumulated clinician correction $\mathbf{C}$,
+\begin{equation}
+\mathcal{V}_L=\frac{\partial\,\mathrm{Dice}}{\partial\,\mathbf{C}},
+\label{eq:velocity_def}
+\end{equation}
+whose empirical realization over an ordered sequence of $n$ corrections is the
+mean successive difference
+\begin{equation}
+\widehat{\mathcal{V}}_L=\frac{1}{n-1}\sum_{k=1}^{n-1}\left(D_{k+1}-D_k\right),
+\label{eq:velocity_emp}
+\end{equation}
+with net gain $D_n-D_1$; a system assimilating expert supervision exhibits
+$\widehat{\mathcal{V}}_L>0$. Equation~\eqref{eq:velocity_def} is the continuous
+quantity of interest, and~\eqref{eq:velocity_emp} its discrete estimator computed
+from the correction sequence. Approved pairs form the curated corpus
+$\mathcal{S}=\{(\bm{x},\bm{Y})\}$, on which the segmenter is refined offline,
+\begin{equation}
+\theta^{\star}=\arg\min_{\theta}\;\sum_{(\bm{x},\bm{Y})\in\mathcal{S}}
+\mathcal{L}\!\left(f_\theta(\bm{x}),\,\bm{Y}\right).
+\label{eq:finetune}
+\end{equation}
+The instantaneous override~\eqref{eq:hash} and the durable update~\eqref{eq:finetune}
+are deliberately separated, avoiding the instability of single-sample online
+adaptation. Algorithm~\ref{alg:loop} states the procedure.
+
+\begin{algorithm}[t]
+\caption{Adaptive human-in-the-loop refinement}
+\label{alg:loop}
+\begin{algorithmic}[1]
+\Require slice $\bm{x}$; store $\mathcal{H}$; corpus $\mathcal{S}$
+\State $a \gets \mathrm{aHash}(\bm{x})$
+\If{$\exists\,k:\ \mathrm{Ham}(a,a_k)\le d$}
+  \State \textbf{return} $\bm{Y}_k$ \Comment{expert override; inference bypassed}
+\EndIf
+\State $(\hat{y},\bm{p}) \gets g_A(\bm{x})$;\quad $\bm{M} \gets g_B(\bm{x})$
+\State present $\hat{y}$, Grad-CAM evidence, and $\bm{M}$ to the clinician
+\If{clinician refines the boundary}
+  \State $\bm{Y} \gets \mathcal{K}(\bm{M},\bm{x})$;\quad
+         $D \gets \mathrm{Dice}(\bm{M},\bm{Y})$
+  \State $\mathcal{H}\gets\mathcal{H}\cup\{(a,\bm{Y})\}$;\;
+         $\mathcal{S}\gets\mathcal{S}\cup\{(\bm{x},\bm{Y})\}$
+  \State update $\widehat{\mathcal{V}}_L$ by~\eqref{eq:velocity_emp}
+\EndIf
+\State \textbf{if} $|\mathcal{S}|\ge\tau$ \textbf{then} refine $\theta$ by~\eqref{eq:finetune}
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Boundary-Metric Integrity}
+Raw thresholded masks carry isolated speckle components and interior pinholes that,
+although visually negligible, depress the overlap measures disproportionately since
+\eqref{eq:dice} is sensitive at the pixel level. Prior to scoring, the
+\emph{predicted} mask is subjected to morphological opening and closing, removal of
+connected components smaller than $0.05\%$ of the image area, and border flood-fill
+hole repair; the expert boundary is never altered. This restores the arithmetic
+fidelity of the metric rather than inflating agreement.
+
+\subsection{Computational Complexity and Runtime}
+The interactive path is lightweight. On a standard CPU workstation, warm inference
+completes in approximately $1.6$~s per slice---of which the classification
+component requires $74$~ms---with model-loading cost amortized after the first
+scan. Critically, the adaptive update of~\eqref{eq:finetune} is never executed on
+the interactive path: approved corrections are queued and consumed by an
+asynchronous offline fine-tuning process. The human-in-the-loop learning mechanism
+therefore imposes no additional latency on the clinician's workflow.
+
+% ===========================================================================
+\section{Experimental Setup}
+\label{sec:setup}
+
+\subsection{Corpus and the Label-Noise Audit}
+Experiments use the public four-class brain-tumor MRI collection~\cite{nickparvar},
+an aggregation of the Figshare, SARTAJ and Br35H sources, comprising glioma,
+meningioma, pituitary adenoma and tumor-free slices. The training partition
+provides 5{,}600 images and the held-out partition 1{,}600, divided by a seeded,
+stratified split into 800 validation and 800 test images. The corpus is
+class-balanced (Fig.~\ref{fig:dataset}).
+
+Every architecture examined exhibited an identical anomaly: a glioma recall of
+approximately $0.68$, driven by systematic confusion with meningioma. On a
+perfectly balanced corpus, a recall deficit confined to one class is the signature
+of \emph{label noise}, not of model capacity, and the cause is the documented
+contamination of the SARTAJ glioma partition. We therefore apply a
+\emph{non-destructive audit}: a held classifier scores every glioma training image,
+and those confidently predicted as meningioma are flagged. The audit flags $6.9\%$
+of the glioma training folder. The quarantine is applied to the \emph{training
+split only}; the validation and test splits are never filtered, so the reported
+accuracy remains a faithful measure of generalization rather than an artifact of
+removing difficult examples.
+
+\subsection{Training and Reproducibility}
+Models were optimized with Adam~\cite{kingma2015adam} under a two-phase
+transfer-learning schedule: a frozen-backbone warm-up at learning rate
+$1\times10^{-3}$, followed by block-aware fine-tuning at $1\times10^{-5}$ with
+batch-normalization statistics held fixed. Training is regularized by label
+smoothing ($\alpha=0.05$), early stopping on the validation loss, and learning-rate
+reduction on plateau. All stochastic operations are seeded with a fixed global seed
+($42$). We report five-fold cross-validation at the \emph{image level}. We state
+explicitly that a patient-level split is not attainable on this corpus, as the
+aggregated source provides no patient identifiers; we therefore decline to report
+patient-level figures rather than approximate them, and identify external,
+patient-partitioned validation as essential future work
+(Section~\ref{sec:conclusion}).
+
+\begin{figure}[t]
+\centering
+% \includegraphics[width=\columnwidth]{fig2_dataset_audit.pdf}
+\framebox[\columnwidth][c]{\rule{0pt}{3.0cm}\textbf{[Figure 2 -- dataset audit]}}
+\caption{Quantitative distribution of the audited dataset, illustrating class
+prevalence (glioma, meningioma, pituitary, no tumor) alongside real MRI slices
+demonstrating localized lesion intensity.}
+\label{fig:dataset}
+\end{figure}
+
+% ===========================================================================
+\section{Experimental Results}
+\label{sec:results}
+
+\subsection{Classification Stream}
+The audited EfficientNet-B2 classifier attains \textbf{94.9\%} test accuracy;
+under the Wilson score interval on the $n{=}800$ test set, this corresponds to a
+$95\%$ confidence interval of $[93.1\%,96.2\%]$. It achieves a macro F1 of
+\textbf{0.948} and a macro one-versus-rest area under the curve of \textbf{0.988},
+at a macro precision of $0.951$ and recall of $0.949$. Five-fold cross-validation
+yields $92.75\%\pm0.61\%$; the narrowness of the deviation establishes that the
+result is a stable property of the model and protocol rather than a favourable
+partition. The audit is the decisive intervention: it raises the baseline of
+approximately $90\%$ to $94.9\%$ on a leakage-clean split, and the residual error
+remains concentrated at the glioma--meningioma boundary predicted by the
+contamination analysis. Grad-CAM evidence for a representative high-confidence
+prediction is shown in Fig.~\ref{fig:gradcam}.
+
+\begin{figure}[t]
+\centering
+% \includegraphics[width=\columnwidth]{fig3_gradcam.pdf}
+\framebox[\columnwidth][c]{\rule{0pt}{2.8cm}\textbf{[Figure 3 -- Grad-CAM]}}
+\caption{Gradient-weighted class activation mapping. The localized features
+highlight the region of clinical interest and align with the network's
+high-confidence prediction; the map is presented as evidence and is not used to
+seed localization.}
+\label{fig:gradcam}
+\end{figure}
+
+\subsection{Ablation: the Value of Decoupling}
+To isolate the contribution of the decoupling and artifact-suppression stage, we
+compared the localizer against an attention-seeded variant in which the boundary is
+prompted from the classifier's activation, reproducing the conventional coupled
+design. Under the coupled variant, a misdirected activation collapses the mask onto
+the whole hemisphere, with worst-case brain-area coverage reaching $100\%$; the
+decoupled, artifact-audited pipeline reduces this worst-case coverage to $5.6\%$.
+Because the corpus lacks pixel-level ground truth, we quantify this ablation by the
+geometric coverage of the failure mode rather than by a supervised Dice, which
+would require expert masks we do not possess. This is the empirical argument for the
+decoupled design.
+
+\subsection{Localization Stream and the Refinement Loop}
+The corpus provides no pixel-level ground-truth masks, so we decline to report a
+supervised Dice against expert delineations and instead report what is measurable.
+The overlap engine was cross-verified against the MONAI reference
+implementation~\cite{monai} and reproduces it to numerical precision. The
+artifact-suppression stage restores metric integrity: on masks contaminated by
+speckles and a pinhole, the Dice recovers from $0.9991$ to its correct value of
+$1.0$~\cite{taha}, confirming the depression was an artifact of the mask, not of the
+metric. A segmentation is recorded as successful at $\mathrm{Dice}\ge 0.70$. The
+prospective clinician-agreement statistics of the refinement loop---the mean
+pre-correction Dice and the learning velocity of~\eqref{eq:velocity_emp}---are the
+subject of an ongoing supervised reader study and are not reported here, rather than
+being estimated. Fig.~\ref{fig:refine} illustrates one refinement event.
+
+\begin{figure}[t]
+\centering
+% \includegraphics[width=\columnwidth]{fig4_refinement.pdf}
+\framebox[\columnwidth][c]{\rule{0pt}{2.6cm}\textbf{[Figure 4 -- clinician refinement]}}
+\caption{Interactive segmentation. (Left) original MRI; (center) predicted MedSAM
+boundary with minor leakage; (right) clinician-refined target boundary, the
+ground truth for adaptive learning.}
+\label{fig:refine}
+\end{figure}
+
+% ===========================================================================
+\section{Comparative Analysis}
+\label{sec:compare}
+
+Table~\ref{tab:compare} situates ActiveClinician against representative
+paradigms along capability axes that are directly verifiable from each method's
+design. We compare capabilities rather than restating dataset-specific accuracy
+or Dice figures across heterogeneous protocols, as such cross-paper numbers are
+not commensurable without a common split and would misrepresent the prior work.
+The distinguishing axis is \emph{adaptivity}: a conventional classifier
+paradigm~\cite{he2016} offers no localization and no expert loop; a
+transformer--U-Net hybrid~\cite{chen2021transunet} segments but couples the stages
+and updates only by offline batch retraining; interactive
+segmentation~\cite{wang2018deepigeos} accepts per-image guidance but does not
+persist a correction as an authoritative, self-improving record. ActiveClinician
+uniquely combines decoupled localization, dual interpretability, and a persistent
+adaptive loop, and reports its single quantitative headline---classification
+accuracy---under an audited, leakage-aware, image-level protocol.
+
+\begin{table}[t]
+\centering
+\caption{Capability comparison across paradigms. ``--'' denotes a capability the
+paradigm does not provide; we compare capabilities rather than restate
+non-commensurable cross-protocol metrics.}
+\label{tab:compare}
+\setlength{\tabcolsep}{3pt}
+\footnotesize
+\begin{tabular}{lcccc}
+\toprule
+Paradigm & Decoupled & Explainability & HITL & Eval. \\
+ & localization & & adaptivity & protocol \\
+\midrule
+CNN classifier~\cite{he2016} & -- & -- & Static & varies \\
+ViT--U-Net hybrid~\cite{chen2021transunet} & Coupled & Limited & Batch & varies \\
+Interactive seg.~\cite{wang2018deepigeos} & N/A & Geodesic & Per-image & varies \\
+\midrule
+\textbf{ActiveClinician} & \textbf{Yes} & Grad-CAM$+$MedSAM &
+\textbf{Adaptive} & Audited$^{\dagger}$ \\
+\bottomrule
+\end{tabular}
+\vspace{2pt}
+\begin{flushleft}\scriptsize
+$^{\dagger}$ ActiveClinician reports 94.9\% classification accuracy on an audited,
+leakage-clean, image-level split (95\% CI $[93.1\%,96.2\%]$). Localization is
+characterized as a weak, not yet clinically validated signal; per-slice overlap
+after clinician refinement is circular by construction and is not reported.
+\end{flushleft}
+\end{table}
+
+% ===========================================================================
+\section{Conclusion and Future Work}
+\label{sec:conclusion}
+
+This work reframed the clinician's correction as a first-class, persistent
+observation rather than a transient interaction. By decoupling the localization
+stream from the classifier's attention, ActiveClinician removes the structural
+pathway along which a classification error would otherwise contaminate the
+boundary, the morphometry, and the report; by indexing each expert correction with
+a perceptual signature, it guarantees that a corrected error is not repeated; and
+by accumulating approved corrections into a curated corpus, it converts routine
+clinical review into training signal for asynchronous offline refinement. On an
+audited, leakage-aware, image-level protocol the classification stream reaches
+$94.9\%$ accuracy with a stable five-fold behaviour, while the localization stream
+is reported honestly as a weak, not yet clinically validated signal whose
+maturation is the explicit purpose of the adaptive loop.
+
+Several directions follow directly from the stated limitations. First, and most
+important, the image-level protocol must be superseded by \emph{patient-partitioned,
+multi-center validation}: the present corpus lacks patient identifiers, so external
+data with subject-level grouping is required to certify that the reported accuracy
+reflects patient-level generalization rather than image-level memorization. Second,
+the framework should be extended from single 2D slices to \emph{3D volumetric
+segmentation}, propagating the clinician's correction across adjacent slices to
+exploit inter-slice continuity. Third, robustness under \emph{domain shift}---across
+scanners, field strengths, and acquisition protocols---must be measured on
+out-of-distribution scans, since the current evaluation does not probe it. Finally,
+a \emph{prospective reader study} will quantify the empirical learning velocity of
+Equation~\eqref{eq:velocity_emp} from real clinician boundaries, providing the
+supervised evidence that the loop measurably narrows the model--expert gap over
+time.
+
+% ===========================================================================
+\begin{thebibliography}{99}
+\bibitem{nickparvar}
+M.~Nickparvar, ``Brain tumor MRI dataset,'' Kaggle, 2021.
+
+\bibitem{tan}
+M.~Tan and Q.~V. Le, ``EfficientNet: Rethinking model scaling for convolutional
+neural networks,'' in \emph{Proc. Int. Conf. Mach. Learn. (ICML)}, 2019,
+pp.~6105--6114.
+
+\bibitem{kingma2015adam}
+D.~P. Kingma and J.~Ba, ``Adam: A method for stochastic optimization,'' in
+\emph{Proc. Int. Conf. Learn. Represent. (ICLR)}, 2015.
+
+\bibitem{he2016}
+K.~He, X.~Zhang, S.~Ren, and J.~Sun, ``Deep residual learning for image
+recognition,'' in \emph{Proc. IEEE Conf. Comput. Vis. Pattern Recognit. (CVPR)},
+2016, pp.~770--778.
+
+\bibitem{chen2021transunet}
+J.~Chen \emph{et al.}, ``TransUNet: Transformers make strong encoders for medical
+image segmentation,'' \emph{arXiv:2102.04306}, 2021.
+
+\bibitem{wang2018deepigeos}
+G.~Wang \emph{et al.}, ``DeepIGeoS: A deep interactive geodesic framework for
+medical image segmentation,'' \emph{IEEE Trans. Pattern Anal. Mach. Intell.},
+vol.~41, no.~7, pp.~1559--1572, 2019.
+
+\bibitem{selvaraju2020grad}
+R.~R. Selvaraju, M.~Cogswell, A.~Das, R.~Vedantam, D.~Parikh, and D.~Batra,
+``Grad-CAM: Visual explanations from deep networks via gradient-based
+localization,'' \emph{International Journal of Computer Vision}, vol.~128, no.~2,
+pp.~336--359, 2020.
+
+\bibitem{ma}
+J.~Ma, Y.~He, F.~Li, L.~Han, C.~You, and B.~Wang, ``Segment anything in medical
+images,'' \emph{Nature Communications}, vol.~15, no.~1, p.~654, 2024.
+
+\bibitem{settles}
+B.~Settles, ``Active learning literature survey,'' Univ. Wisconsin--Madison,
+Comput. Sci. Tech. Rep. 1648, 2009.
+
+\bibitem{taha}
+A.~A. Taha and A.~Hanbury, ``Metrics for evaluating 3D medical image
+segmentation: Analysis, selection, and tool,'' \emph{BMC Medical Imaging},
+vol.~15, no.~1, p.~29, 2015.
+
+\bibitem{monai}
+M.~J. Cardoso \emph{et al.}, ``MONAI: An open-source framework for deep learning
+in healthcare,'' \emph{arXiv:2211.02701}, 2022.
+\end{thebibliography}
+
+\end{document}

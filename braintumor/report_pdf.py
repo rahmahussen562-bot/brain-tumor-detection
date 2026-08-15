@@ -60,7 +60,7 @@ def _fpdf_pdf(report_text: str, images: Dict[str, object]) -> bytes:
     pdf.set_auto_page_break(True, margin=15)
     pdf.add_page()
     pdf.set_font("Helvetica", "B", 15)
-    pdf.cell(0, 10, "MindScan - AI-Assisted MRI Brain Report", ln=1)
+    pdf.cell(0, 10, "AdaptiveScan - AI-Assisted MRI Brain Report", ln=1)
     pdf.set_font("Helvetica", "", 10)
     for line in _strip_md(report_text).splitlines():
         pdf.multi_cell(0, 5, line if line.strip() else " ")
@@ -101,7 +101,7 @@ def _pil_pdf(report_text: str, images: Dict[str, object]) -> bytes:
 
     # ---- report text page(s) ----
     page = Image.new("RGB", (W, H), "white"); d = ImageDraw.Draw(page)
-    d.text((M, 30), "MindScan - AI-Assisted MRI Brain Report", fill="black", font=bold)
+    d.text((M, 30), "AdaptiveScan - AI-Assisted MRI Brain Report", fill="black", font=bold)
     y = 90
     for raw in _strip_md(report_text).splitlines():
         for line in (textwrap.wrap(raw, width=92) or [""]):

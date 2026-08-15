@@ -1,4 +1,4 @@
-# Render Blueprint for MindScan (single unified web service).
+# Render Blueprint for AdaptiveScan (single unified web service).
 # Deploy by pointing Render at this repo; it reads this file automatically.
 services:
   - type: web

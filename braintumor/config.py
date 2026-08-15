@@ -63,8 +63,34 @@ PHASE1_EPOCHS = 12          # frozen-backbone head warmup
 PHASE2_EPOCHS = 25          # gradual fine-tune
 PHASE1_LR = 1e-3
 PHASE2_LR = 1e-5
-LABEL_SMOOTHING = 0.05      # mild, robust to label noise
+LABEL_SMOOTHING = 0.1       # Lever 2/3 (baseline was 0.05; set back to restore)
 UNFREEZE_FROM_BLOCK = 5     # block-aware fine-tune; BN kept frozen
+
+# --- Lever 2: focal loss + optional per-class weight boost -----------------
+# USE_FOCAL_LOSS=False reproduces the baseline label-smoothed cross-entropy.
+USE_FOCAL_LOSS = True
+FOCAL_ALPHA = 0.25
+FOCAL_GAMMA = 2.0
+# Multiplier applied ON TOP of the balanced class weights, keyed by class NAME
+# (robust to generator index order). {} = baseline (no boost). Targets the
+# low-recall glioma class at the glioma/meningioma boundary.
+CLASS_WEIGHT_BOOST = {"glioma": 1.4}
+
+# --- Lever 3: cosine-annealed refinement phase ----------------------------
+PHASE3_EPOCHS = 6           # 0 -> skip Phase 3 (identical to the two-phase baseline)
+PHASE3_LR = 1e-5
+
+# --- Segmentation (Attention U-Net) experimental levers -------------------
+# USE_EXP_SEG_SETTINGS=True -> hybrid Dice+Focal loss + cosine LR, and an _exp
+# save (attention_unet_exp.keras) that never overwrites the production U-Net.
+# False reproduces the exact prior bce_dice + ReduceLROnPlateau behaviour.
+USE_EXP_SEG_SETTINGS = True
+SEG_FOCAL_GAMMA = 2.0       # boundary focus; 0 -> plain weighted-BCE+Dice
+SEG_FOCAL_ALPHA = 0.25
+SEG_DICE_WEIGHT = 1.0
+SEG_FOCAL_WEIGHT = 1.0
+SEG_PHASE_LR = 5e-4         # gentle, CPU-friendly cosine start
+SEG_EPOCHS = 40
 
 # --- Audit thresholds ------------------------------------------------------
 AUDIT_FLAG_CONF = 0.90      # glioma->meningioma confidence to flag as noise

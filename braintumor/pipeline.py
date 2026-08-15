@@ -341,22 +341,57 @@ class BrainTumorPipeline:
                         seg_result = self._mask_to_result(
                             cv2.bitwise_and(um, brain_bin), sz, brain_bin, brain_area,
                             "attention-unet")
-                # Tier 3: MedSAM prompted by a tight intensity box (no Grad-CAM).
+                # Tier 3: MedSAM. Preference order inside this tier:
+                #   3a. ADAPTIVE inference -- LoRA-adapted decoder conditioned on
+                #       the embedding memory. Retrieval is by structural
+                #       similarity, so a correction made on one slice also
+                #       informs an ADJACENT slice, which the Tier-1 perceptual
+                #       hash (a duplicate detector) can never match.
+                #   3b. STATIC MedSAM -- unchanged behaviour when the adaptive
+                #       backend is unavailable.
+                # The >40% brain-coverage over-segmentation guard applies to both.
                 if (seg_result is None or not seg_result.present) and self._sam.available:
                     box = independent_tumor_box(resized, brain_bin)
-                    if box is not None:
+                    cand, method = None, None
+
+                    adaptive = self._get_adaptive()
+                    if adaptive is not None:
+                        try:
+                            with self._adaptive_lock:
+                                pred = adaptive.predict_segmentation(
+                                    resized, box_xyxy=box, cache_key=None,
+                                    use_memory=True, sim_threshold=0.90,
+                                    out_size=(sz, sz))
+                            m = cv2.bitwise_and(
+                                pred["mask"].astype("uint8"), brain_bin)
+                            if int(m.sum()) > 0:
+                                cand = self._mask_to_result(
+                                    m, sz, brain_bin, brain_area, "adaptive-medsam")
+                                sim = pred.get("memory_similarity")
+                                method = ("adaptive-medsam(memory-prior"
+                                          f" sim={sim:.3f})" if pred.get(
+                                              "memory_prior_used") and sim is not None
+                                          else "adaptive-medsam(box-prompt)")
+                        except Exception as exc:
+                            print(f"[pipeline] adaptive tier failed "
+                                  f"({type(exc).__name__}: {exc}); using static MedSAM.")
+                            cand = None
+
+                    if (cand is None or not cand.present) and box is not None:
                         cand = self._sam.segment(resized, box)
-                        # Reject MedSAM over-segmentation (whole-hemisphere leak):
-                        # if it still covers > 40% of the brain, discard it and use
-                        # the tighter intensity mask instead.
-                        if (cand is not None and cand.present
-                                and cand.brain_coverage_pct <= 40.0):
-                            cand.method = "medsam(independent-box)"
-                            seg_result = cand
-                        elif cand is not None and cand.present:
-                            print(f"[pipeline] MedSAM over-segmented "
-                                  f"({cand.brain_coverage_pct:.0f}% of brain); "
-                                  "falling back to tight intensity mask.")
+                        method = "medsam(independent-box)"
+
+                    # Reject MedSAM over-segmentation (whole-hemisphere leak):
+                    # if it still covers > 40% of the brain, discard it and use
+                    # the tighter intensity mask instead.
+                    if (cand is not None and cand.present
+                            and cand.brain_coverage_pct <= 40.0):
+                        cand.method = method or cand.method
+                        seg_result = cand
+                    elif cand is not None and cand.present:
+                        print(f"[pipeline] {method or 'MedSAM'} over-segmented "
+                              f"({cand.brain_coverage_pct:.0f}% of brain); "
+                              "falling back to tight intensity mask.")
                 # Tier 4: intensity blob fallback (Grad-CAM-free, tight).
                 if seg_result is None or not seg_result.present:
                     seg_result = self._mask_to_result(
@@ -536,6 +571,94 @@ class BrainTumorPipeline:
             pass
         self._session_active = False
         print("[session] reset to pristine cached model.")
+
+    # ------------------------------------------------------------------
+    # Adaptive MedSAM: embedding memory + online LoRA (opt-in, degrades safely)
+    # ------------------------------------------------------------------
+    def _get_adaptive(self):
+        """Lazily build the AdaptiveMedSAM wrapper over the already-loaded SAM.
+
+        Requires the HuggingFace backend (``SamModel`` + ``SamProcessor``); the
+        ``segment_anything`` backend exposes no separable image-embedding API, so
+        we return None and the caller falls back to the static segmenter. Any
+        construction failure is recorded once and never retried, so a broken
+        optional dependency can never degrade the core pipeline.
+        """
+        if getattr(self, "_adaptive", None) is not None:
+            return self._adaptive
+        if getattr(self, "_adaptive_failed", False):
+            return None
+        try:
+            model = getattr(self._sam, "model", None)
+            processor = getattr(self._sam, "processor", None)
+            if model is None or processor is None:
+                raise RuntimeError("adaptive tier requires the transformers SAM backend")
+            from .adaptive_sam import AdaptiveMedSAM
+            self._adaptive = AdaptiveMedSAM(
+                model, processor, device=getattr(self._sam, "device", "cpu"),
+                memory_path=config.OUT_DIR / "clinical_feedback" / "sam_memory")
+            import threading
+            # Serializes inference and adaptation. PyTorch modules are not safe
+            # for a concurrent forward + optimizer step on shared parameters;
+            # a background writer would produce torn reads, i.e. silently
+            # corrupted masks. The latency budget is enforced structurally
+            # inside register_clinician_feedback instead.
+            self._adaptive_lock = threading.Lock()
+            print("[pipeline] adaptive MedSAM tier active "
+                  f"({self._adaptive.n_adapted} LoRA parameters)")
+            return self._adaptive
+        except Exception as exc:
+            self._adaptive_failed = True
+            print(f"[pipeline] adaptive MedSAM unavailable ({type(exc).__name__}: {exc}); "
+                  "using the static segmenter.")
+            return None
+
+    def register_segmentation_feedback(self, image_rgb, corrected_mask, *,
+                                       box_xyxy=None, cache_key=None,
+                                       steps: int = 4,
+                                       latency_budget_ms: float = 200.0) -> Dict:
+        """Route one clinician boundary correction to every persistence layer.
+
+        1. aHash cache  -- exact-slice override (Tier 1), unchanged.
+        2. Embedding memory + bounded LoRA adaptation (Tiers 2/3), when the
+           adaptive backend is available.
+
+        Returns the adaptation telemetry, including the PREQUENTIAL
+        ``dice_pre_correction`` used for the learning-velocity series. Adapting
+        on a mask and then scoring against that same mask is circular, so the
+        post-adaptation self-agreement is deliberately never reported.
+        """
+        import numpy as _np
+        from .clinical_feedback import save_cached_mask
+
+        out: Dict = {"cached": False, "adaptive": None}
+        try:                                            # Tier 1 always persists
+            save_cached_mask(image_rgb, corrected_mask, label=None,
+                             image_hash=cache_key)
+            out["cached"] = True
+        except Exception as exc:
+            out["cache_error"] = f"{type(exc).__name__}: {exc}"
+
+        ad = self._get_adaptive()
+        if ad is None:
+            out["adaptive"] = {"skipped": "adaptive backend unavailable"}
+            return out
+        try:
+            with self._adaptive_lock:
+                out["adaptive"] = ad.register_clinician_feedback(
+                    _np.asarray(image_rgb), _np.asarray(corrected_mask),
+                    box_xyxy=box_xyxy, cache_key=cache_key, steps=steps,
+                    latency_budget_ms=latency_budget_ms)
+        except Exception as exc:
+            out["adaptive"] = {"error": f"{type(exc).__name__}: {exc}"}
+        return out
+
+    def learning_velocity(self) -> Dict:
+        """Prequential learning velocity over accumulated corrections."""
+        ad = self._get_adaptive()
+        if ad is None:
+            return {"n": 0, "v_l": None, "note": "adaptive backend unavailable"}
+        return ad.velocity.velocity()
 
     # ------------------------------------------------------------------
     def _mask_to_result(self, mask, sz, brain_bin, brain_area, method):

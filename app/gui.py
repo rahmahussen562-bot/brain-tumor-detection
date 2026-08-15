@@ -1,5 +1,5 @@
 """
-MindScan - Brain Tumor MRI Analysis (Desktop GUI)
+AdaptiveScan - Brain Tumor MRI Analysis (Desktop GUI)
 ==================================================
 A single Tkinter desktop application that drives the full ``braintumor``
 pipeline: browse an MRI -> classify -> Grad-CAM -> segmentation -> tumor
@@ -36,7 +36,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 # ---- theme ----------------------------------------------------------------
-APP_TITLE = "MindScan - Brain Tumor MRI Analysis"
+APP_TITLE = "AdaptiveScan - Brain Tumor MRI Analysis"
 BG, PANEL, PANEL_L = "#0F172A", "#1E293B", "#334155"
 ACCENT, ACCENT_D = "#38BDF8", "#0EA5E9"
 TEXT, TEXT_DIM = "#F8FAFC", "#94A3B8"
@@ -44,7 +44,7 @@ SUCCESS, WARNING, DANGER = "#34D399", "#FBBF24", "#F87171"
 VALID_EXT = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"}
 
 
-class MindScan(tk.Tk):
+class AdaptiveScan(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title(APP_TITLE)
@@ -100,7 +100,7 @@ class MindScan(tk.Tk):
     def _build(self):
         head = ttk.Frame(self, style="App.TFrame")
         head.pack(fill="x", padx=20, pady=(16, 6))
-        ttk.Label(head, text="MindScan", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(head, text="AdaptiveScan", style="Title.TLabel").pack(anchor="w")
         ttk.Label(head, text="Browse an MRI -> classification, Grad-CAM, segmentation, "
                   "tumor analysis & auto report", style="Sub.TLabel").pack(anchor="w")
 
@@ -468,7 +468,7 @@ class MindScan(tk.Tk):
 
 
 def main():
-    MindScan().mainloop()
+    AdaptiveScan().mainloop()
 
 
 if __name__ == "__main__":

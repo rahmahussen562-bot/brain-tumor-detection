@@ -1,1 +1,1 @@
-"""MindScan FastAPI backend."""
+"""AdaptiveScan FastAPI backend."""

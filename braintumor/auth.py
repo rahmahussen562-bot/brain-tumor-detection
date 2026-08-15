@@ -1,4 +1,4 @@
-"""braintumor/auth.py - Role-based access control for the MindScan clinical app.
+"""braintumor/auth.py - Role-based access control for the AdaptiveScan clinical app.
 
 =============================================================================
 HONEST SCOPE - READ BEFORE CLAIMING COMPLIANCE

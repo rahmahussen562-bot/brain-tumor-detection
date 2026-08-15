@@ -417,6 +417,45 @@ def bce_dice_loss(y_true, y_pred):
     return tf.reduce_mean(bce) + dice_loss(y_true, y_pred)
 
 
+def binary_focal_loss(y_true, y_pred, gamma: float = 2.0, alpha: float = 0.25,
+                      eps: float = 1e-6):
+    """Pixel-wise binary focal loss: down-weights easy background, concentrates
+    on hard boundary pixels (diffuse glioma edges). y_pred are sigmoid probs."""
+    import tensorflow as tf
+    y_true = tf.cast(y_true, tf.float32)
+    p = tf.clip_by_value(y_pred, eps, 1.0 - eps)
+    pt = tf.where(tf.equal(y_true, 1.0), p, 1.0 - p)
+    a = tf.where(tf.equal(y_true, 1.0), alpha, 1.0 - alpha)
+    return tf.reduce_mean(-a * tf.pow(1.0 - pt, gamma) * tf.math.log(pt))
+
+
+def dice_focal_loss(y_true, y_pred, *, gamma: float = 2.0, alpha: float = 0.25,
+                    w_dice: float = 1.0, w_focal: float = 1.0):
+    """Hybrid loss: Dice (region overlap / imbalance) + binary focal (boundary).
+    Reduces to a Dice+weighted-BCE style objective at gamma=0."""
+    return (w_dice * dice_loss(y_true, y_pred)
+            + w_focal * binary_focal_loss(y_true, y_pred, gamma=gamma, alpha=alpha))
+
+
+def dice_coef(y_true, y_pred, smooth: float = 1.0):
+    """Hard Dice metric (thresholded at 0.5) for honest val reporting."""
+    import tensorflow as tf
+    y_true = tf.cast(y_true, tf.float32)
+    yp = tf.cast(y_pred > 0.5, tf.float32)
+    inter = tf.reduce_sum(y_true * yp)
+    return (2.0 * inter + smooth) / (tf.reduce_sum(y_true) + tf.reduce_sum(yp) + smooth)
+
+
+def iou_coef(y_true, y_pred, smooth: float = 1.0):
+    """Hard IoU / Jaccard metric (thresholded at 0.5)."""
+    import tensorflow as tf
+    y_true = tf.cast(y_true, tf.float32)
+    yp = tf.cast(y_pred > 0.5, tf.float32)
+    inter = tf.reduce_sum(y_true * yp)
+    union = tf.reduce_sum(y_true) + tf.reduce_sum(yp) - inter
+    return (inter + smooth) / (union + smooth)
+
+
 class AttentionUNetSegmenter:
     """Wraps a trained Attention U-Net. ``available`` is False (and ``predict_mask``
     returns None) when no trained weights exist, so callers fall back cleanly."""
@@ -479,20 +518,106 @@ class AttentionUNetSegmenter:
         return (prob >= threshold).astype(np.uint8)
 
 
-def train_attention_unet(images, masks, *, input_size: int = 256,
+def load_segmentation_dir(dataset_dir, input_size: int = 256):
+    """Load paired (images, masks) from a SEGMENTATION dataset directory.
+
+    Expected layout (files paired by filename stem)::
+
+        <dataset_dir>/images/<name>.(png|jpg|jpeg|tif|bmp)
+        <dataset_dir>/masks/<name>.(png|jpg|jpeg|tif|bmp)
+
+    A single ``train`` sub-folder containing ``images/`` + ``masks/`` is also
+    accepted. Raises a clear, actionable error when no masks are present -- a
+    CLASSIFICATION dataset (class sub-folders of images, e.g. the 4-class
+    Nickparvar set) has no pixel-level masks and cannot supervise a segmenter.
+    """
+    import cv2
+    import numpy as np
+
+    root = Path(dataset_dir)
+    if not root.exists():
+        raise FileNotFoundError(f"dataset_dir does not exist: {root}")
+
+    img_dir = mask_dir = None
+    for c in [root] + [p for p in root.iterdir() if p.is_dir()]:
+        if (c / "images").is_dir() and (c / "masks").is_dir():
+            img_dir, mask_dir = c / "images", c / "masks"
+            break
+
+    if img_dir is None:
+        subdirs = {p.name.lower() for p in root.rglob("*") if p.is_dir()}
+        classif = {"glioma", "meningioma", "pituitary", "notumor", "no_tumor",
+                   "training", "testing", "train", "test"}
+        if subdirs & classif:
+            raise ValueError(
+                f"No 'images/'+'masks/' pair found under {root}. This looks like a "
+                "CLASSIFICATION dataset (class sub-folders of images, no masks). A "
+                "supervised segmenter needs pixel-level masks. Options: (1) run "
+                "`train_unet_from_feedback()` to train on accumulated clinician brush "
+                "masks; (2) supply a real segmentation set (e.g. BraTS) with an "
+                "images/ + masks/ layout.")
+        raise ValueError(f"No 'images/'+'masks/' pair found under {root}. Expected "
+                         "an images/ and a masks/ sub-directory of paired files.")
+
+    exts = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp"}
+    mask_by_stem = {p.stem: p for p in mask_dir.iterdir() if p.suffix.lower() in exts}
+    imgs, masks = [], []
+    for ip in sorted(img_dir.iterdir()):
+        if ip.suffix.lower() not in exts:
+            continue
+        mp = mask_by_stem.get(ip.stem)
+        if mp is None:
+            continue
+        bgr = cv2.imread(str(ip))
+        mk = cv2.imread(str(mp), cv2.IMREAD_GRAYSCALE)
+        if bgr is None or mk is None:
+            continue
+        imgs.append(cv2.resize(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB),
+                               (input_size, input_size)))
+        masks.append((cv2.resize(mk, (input_size, input_size),
+                                 interpolation=cv2.INTER_NEAREST) > 0).astype("float32"))
+    if not imgs:
+        raise ValueError(f"Found images/ and masks/ under {root} but 0 paired samples "
+                         "(image and mask filenames must match by stem).")
+    print(f"[seg] loaded {len(imgs)} image/mask pairs from {root}")
+    return np.array(imgs), np.array(masks)
+
+
+def train_attention_unet(images=None, masks=None, *, input_size: int = 256,
                          base_filters: int = 32, epochs: int = 40,
                          batch_size: int = 8, val_split: float = 0.15,
-                         out_path=None):
+                         out_path=None, experimental: Optional[bool] = None,
+                         dataset_dir=None):
     """Train the Attention U-Net on (image, mask) pairs.
 
-    REQUIRES ground-truth tumor masks, which the current classification dataset
-    does NOT provide. Supply a BraTS-style set (or hand-annotated masks) as
-    ``images`` (N,H,W,3 uint8) and ``masks`` (N,H,W or N,H,W,1 binary). Saves to
-    ``models/attention_unet.keras`` so the registry/segmenter pick it up.
+    REQUIRES ground-truth tumor masks, which the classification dataset does NOT
+    provide. Supply a BraTS-style set (or accumulated clinician masks) as
+    ``images`` (N,H,W,3 uint8) and ``masks`` (N,H,W or N,H,W,1 binary).
+
+    ``experimental`` (defaults to ``config.USE_EXP_SEG_SETTINGS``): when True,
+    trains with the hybrid Dice+Focal loss and a cosine LR schedule, and saves to
+    ``attention_unet_exp.keras`` -- it NEVER overwrites the production
+    ``attention_unet.keras`` the registry auto-promotes. When False, reproduces
+    the exact prior behaviour (bce_dice + ReduceLROnPlateau -> attention_unet.keras).
     """
     import numpy as np
     import tensorflow as tf
     from . import config
+
+    if experimental is None:
+        experimental = getattr(config, "USE_EXP_SEG_SETTINGS", False)
+
+    # Optional: load (images, masks) from a segmentation dataset directory. This
+    # REQUIRES an images/ + masks/ layout; a classification set (only class-labeled
+    # images, e.g. Datasets/archive (2)) has no masks and raises a clear error.
+    if dataset_dir is not None:
+        images, masks = load_segmentation_dir(dataset_dir, input_size)
+    if images is None or masks is None:
+        raise ValueError(
+            "train_attention_unet needs either (images, masks) arrays or "
+            "dataset_dir=<path with images/ + masks/>. The classification dataset "
+            "has no ground-truth masks; see train_unet_from_feedback() for the "
+            "clinician-mask path.")
 
     X = np.asarray(images, dtype="float32")
     if X.max() > 1.5:
@@ -502,18 +627,54 @@ def train_attention_unet(images, masks, *, input_size: int = 256,
         Y = Y[..., None]
     Y = (Y > 0).astype("float32")
 
+    n = len(X)
     model = build_attention_unet(input_size, base_filters)
-    model.compile(optimizer=tf.keras.optimizers.Adam(1e-3), loss=bce_dice_loss,
-                  metrics=[tf.keras.metrics.MeanIoU(num_classes=2, name="iou")])
-    cbs = [tf.keras.callbacks.EarlyStopping(monitor="val_loss", patience=8,
-                                            restore_best_weights=True),
-           tf.keras.callbacks.ReduceLROnPlateau(monitor="val_loss", factor=0.5,
-                                                 patience=4, min_lr=1e-6)]
-    model.fit(X, Y, validation_split=val_split, epochs=epochs,
-              batch_size=batch_size, callbacks=cbs)
-    out_path = Path(out_path or (config.MODELS_DIR / "attention_unet.keras"))
+    metrics = [dice_coef, iou_coef]
+
+    if experimental:
+        g = getattr(config, "SEG_FOCAL_GAMMA", 2.0)
+        a = getattr(config, "SEG_FOCAL_ALPHA", 0.25)
+        wd = getattr(config, "SEG_DICE_WEIGHT", 1.0)
+        wf = getattr(config, "SEG_FOCAL_WEIGHT", 1.0)
+        loss = (lambda yt, yp: dice_focal_loss(yt, yp, gamma=g, alpha=a,
+                                               w_dice=wd, w_focal=wf))
+        lr0 = getattr(config, "SEG_PHASE_LR", 5e-4)
+        steps = max(1, int(np.ceil(n * (1.0 - val_split) / max(1, batch_size))))
+        sched = tf.keras.optimizers.schedules.CosineDecay(
+            lr0, decay_steps=epochs * steps, alpha=0.004)   # -> ~lr0*0.004
+        opt = tf.keras.optimizers.Adam(sched)
+        cbs = [tf.keras.callbacks.EarlyStopping(monitor="val_loss", patience=8,
+                                                restore_best_weights=True, verbose=1)]
+        default_name = "attention_unet_exp.keras"
+        print(f"[seg] EXPERIMENTAL: hybrid Dice+Focal (gamma={g}, alpha={a}), cosine "
+              f"lr {lr0:g}->~0 -> saves to {default_name} (production untouched)")
+    else:
+        loss = bce_dice_loss
+        opt = tf.keras.optimizers.Adam(1e-3)
+        cbs = [tf.keras.callbacks.EarlyStopping(monitor="val_loss", patience=8,
+                                                restore_best_weights=True),
+               tf.keras.callbacks.ReduceLROnPlateau(monitor="val_loss", factor=0.5,
+                                                    patience=4, min_lr=1e-6)]
+        default_name = "attention_unet.keras"
+
+    model.compile(optimizer=opt, loss=loss, metrics=metrics)
+    hist = model.fit(X, Y, validation_split=val_split, epochs=epochs,
+                     batch_size=batch_size, callbacks=cbs, verbose=1)
+    out_path = Path(out_path or (config.MODELS_DIR / default_name))
     model.save(out_path)
     print(f"[seg] Attention U-Net saved -> {out_path}")
+
+    # Honest validation report. With few masks and NO held-out ground-truth test
+    # set, this val Dice/IoU is high-variance and is NOT a publishable benchmark.
+    n_val = int(round(n * val_split))
+    vdice = hist.history.get("val_dice_coef") or []
+    viou = hist.history.get("val_iou_coef") or []
+    if vdice:
+        print(f"[seg] best val Dice ~ {max(vdice):.3f}, IoU ~ "
+              f"{(max(viou) if viou else float('nan')):.3f} on n={n_val} held-out "
+              "clinician masks. HIGH VARIANCE at this n; not a benchmark. For a "
+              "real Dice/IoU, use an external mask set (e.g. BraTS) with a proper "
+              "train/val/test split.")
     return out_path
 
 
@@ -550,6 +711,11 @@ def train_unet_from_feedback(input_size: int = 256, min_samples: int = 10,
               f"train the U-Net. Keep collecting corrections via the GUI brush.")
         return None
     print(f"[seg] training Attention U-Net on {n} clinician-verified masks ...")
+    if n < 60:
+        print(f"[seg] NOTE: n={n} is small and there is NO held-out ground-truth "
+              "test set, so any Dice/IoU here is high-variance and NOT a benchmark. "
+              "The honest path to a validated segmenter is more real clinician masks "
+              "(keep using the brush) or an external labeled set (e.g. BraTS).")
     return train_attention_unet(np.array(imgs), np.array(masks),
                                 input_size=input_size, epochs=epochs, **kw)
 

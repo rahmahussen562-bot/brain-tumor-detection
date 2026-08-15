@@ -1,0 +1,106 @@
+%% ===========================================================================
+%% fig1_tikz.tex -- ActiveClinician framework: decoupled dual-stream pipeline
+%% with the adaptive human-in-the-loop refinement loop.
+%%
+%% Requires (in the host preamble):
+%%   \usepackage{tikz}
+%%   \usetikzlibrary{arrows.meta,positioning,calc,shapes.geometric,shadows}
+%%
+%% Used by:  fig1_standalone.tex (test/export)  and  activeclinician.tex (paper)
+%% ===========================================================================
+
+% ---- muted academic palette -----------------------------------------------
+\definecolor{cIn}{HTML}{E2E8F0}     \definecolor{cInB}{HTML}{64748B} % input/preprocess
+\definecolor{cCls}{HTML}{CCFBF1}    \definecolor{cClsB}{HTML}{0D9488} % classification
+\definecolor{cSeg}{HTML}{DCFCE7}    \definecolor{cSegB}{HTML}{16A34A} % segmentation
+\definecolor{cXai}{HTML}{EDE9FE}    \definecolor{cXaiB}{HTML}{7C3AED} % interpretability
+\definecolor{cUi}{HTML}{FEF3C7}     \definecolor{cUiB}{HTML}{D97706}  % user / loop
+\definecolor{cLoop}{HTML}{EA580C}                                     % feedback arrow
+
+\begin{tikzpicture}[
+  >={Stealth[round]},
+  font=\sffamily,
+  box/.style={
+    draw, rounded corners=3pt, align=center, inner sep=4pt,
+    minimum height=9mm, text width=26mm,
+    font=\scriptsize\bfseries,
+    drop shadow={shadow xshift=0.7pt, shadow yshift=-0.9pt,
+                 opacity=0.30, fill=black!55}
+  },
+  wide/.style={box, text width=48mm},
+  narrow/.style={box, text width=25mm},
+  flow/.style={->, thick, draw=black!62},
+  loop/.style={->, very thick, draw=cLoop, dashed, rounded corners=3pt},
+  sub/.style={font=\tiny\mdseries}
+]
+
+% ---------------- Stage 0: input + preprocessing ---------------------------
+\node[wide, fill=cIn, draw=cInB] (in)
+  {Input MRI Slice\\[1pt]{\tiny\mdseries Single 2D T1ce scan}};
+
+\node[wide, fill=cIn, draw=cInB, below=6mm of in] (pre)
+  {Artifact \& Skull Audit\\[1pt]{\tiny\mdseries Morphological filtering \& normalization}};
+
+% ---------------- The decoupling point -------------------------------------
+\coordinate (fork) at ($(pre.south)+(0,-5mm)$);
+
+\node[narrow, fill=cCls, draw=cClsB] (cls)
+  at ($(pre.south)+(-18mm,-16mm)$)
+  {Stage 1: Classification Stream\\[1pt]{\tiny\mdseries EfficientNet-B2 backbone}};
+
+\node[narrow, fill=cSeg, draw=cSegB] (seg)
+  at ($(pre.south)+(18mm,-16mm)$)
+  {Stage 2: Independent Segmentation\\[1pt]{\tiny\mdseries Zero-cascade MedSAM foundation model}};
+
+% ---------------- Stream outputs -------------------------------------------
+\node[narrow, fill=cXai, draw=cXaiB, below=7mm of cls] (cam)
+  {Grad-CAM Explanation\\[1pt]{\tiny\mdseries Class-activation evidence (visual only)}};
+
+\node[narrow, fill=cXai, draw=cXaiB, below=7mm of seg] (mask)
+  {Boundary Mask\\[1pt]{\tiny\mdseries Binary lesion delineation $\mathbf{M}$}};
+
+% ---------------- Convergence: the clinician -------------------------------
+\coordinate (mid)   at ($(cam)!0.5!(mask)$);
+\node[wide, fill=cUi, draw=cUiB] (ui) at ($(mid)+(0,-17mm)$)
+  {User / Radiologist Interface\\[1pt]{\tiny\mdseries Interactive workspace \& brush-canvas correction}};
+
+\coordinate (merge) at ($(ui.north)+(0,5mm)$);
+
+% ---------------- The active loop (the novelty) ----------------------------
+\node[wide, fill=cUi, draw=cUiB, below=6mm of ui] (reg)
+  {Evaluation Registry\\[1pt]{\tiny\mdseries Dice / IoU agreement and learning velocity $\nu$}};
+
+\node[wide, fill=cUi, draw=cUiB, below=6mm of reg] (queue)
+  {Retraining Queue\\[1pt]{\tiny\mdseries Accumulated expert boundaries $\mathcal{S}=\{(x,\mathbf{Y})\}$}};
+
+% ---------------- Edges ----------------------------------------------------
+\draw[flow] (in) -- (pre);
+\draw[draw=black!62, thick] (pre.south) -- (fork);
+\draw[flow] (fork) -| (cls.north);
+\draw[flow] (fork) -| (seg.north);
+
+\draw[flow] (cls) -- (cam);
+\draw[flow] (seg) -- (mask);
+
+\draw[draw=black!62, thick] (cam.south) |- (merge);
+\draw[draw=black!62, thick] (mask.south) |- (merge);
+\draw[flow] (merge) -- (ui.north);
+
+\draw[flow] (ui) -- (reg);
+\draw[flow] (reg) -- (queue);
+
+% ---------------- Decoupling separator (no shared edges) --------------------
+\coordinate (dt) at ($(fork)+(0,-3mm)$);
+\coordinate (db) at ($(merge)+(0,3mm)$);
+\draw[dashed, draw=black!35, thin] (dt) -- (db);
+\node[rotate=90, font=\tiny\itshape, text=black!50, fill=white, inner sep=1.2pt]
+  at ($(dt)!0.5!(db)$) {decoupled: no shared edges};
+
+% ---------------- CRITICAL loopback: queue -> Stage 2 ------------------------
+\coordinate (lb) at ($(queue.east)+(11mm,0)$);   % lane, bottom
+\coordinate (lt) at ($(seg.east)+(11mm,0)$);     % lane, top
+\draw[loop] (queue.east) -- (lb) -- (lt) -- (seg.east);
+\node[rotate=90, font=\tiny\bfseries, text=cLoop, fill=white, inner sep=1.2pt]
+  at ($(lt)!0.5!(lb)$) {adaptive re-training loopback};
+
+\end{tikzpicture}

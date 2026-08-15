@@ -126,11 +126,42 @@ def train(
     )
 
     cw = _class_weights(train_df, classes)
+    # Lever 2: optional per-class boost ON TOP of the balanced weights (glioma).
+    _boost = getattr(config, "CLASS_WEIGHT_BOOST", None) or {}
+    if _boost:
+        _idx = getattr(tr_gen, "class_indices", None) or {c: i for i, c in enumerate(classes)}
+        cw = dict(cw)
+        for _name, _mult in _boost.items():
+            _i = _idx.get(_name)
+            if _i is not None and _i in cw:
+                cw[_i] = cw[_i] * float(_mult)
+        print(f"[train] class-weight boost {_boost} applied.")
     print(f"[train] class weights: {cw}")
 
     # --- model -------------------------------------------------------------
     model, base = _build_model(variant, len(classes), img_size)
-    loss = CategoricalCrossentropy(label_smoothing=config.LABEL_SMOOTHING)
+
+    # Lever 2: loss factory. Focal when config.USE_FOCAL_LOSS, else the baseline
+    # label-smoothed CE. Falls back to CE if focal is unavailable in the installed
+    # Keras, so an older TensorFlow can never break training.
+    def _build_loss():
+        _ls = getattr(config, "LABEL_SMOOTHING", 0.05)
+        if getattr(config, "USE_FOCAL_LOSS", False):
+            try:
+                from tensorflow.keras.losses import CategoricalFocalCrossentropy
+                print("[train] loss: CategoricalFocalCrossentropy "
+                      f"(alpha={getattr(config,'FOCAL_ALPHA',0.25)}, "
+                      f"gamma={getattr(config,'FOCAL_GAMMA',2.0)}, ls={_ls})")
+                return CategoricalFocalCrossentropy(
+                    alpha=getattr(config, "FOCAL_ALPHA", 0.25),
+                    gamma=getattr(config, "FOCAL_GAMMA", 2.0),
+                    label_smoothing=_ls)
+            except Exception as _exc:
+                print(f"[train] focal loss unavailable ({_exc}); using label-smoothed CE.")
+        print(f"[train] loss: CategoricalCrossentropy (label_smoothing={_ls})")
+        return CategoricalCrossentropy(label_smoothing=_ls)
+
+    loss = _build_loss()
 
     # --- Phase 1: frozen backbone, head warmup -----------------------------
     model.compile(
@@ -160,8 +191,35 @@ def train(
     model.fit(tr_gen, validation_data=va_gen, epochs=config.PHASE2_EPOCHS,
               class_weight=cw, callbacks=cbs2, verbose=1)
 
-    # --- save (never overwrites the notebook's files) ----------------------
-    tag = f"effnet_{variant}_{len(classes)}c{'_clean' if quarantine else ''}"
+    # --- Phase 3: cosine-annealed refinement (Lever 3) ---------------------
+    # PHASE3_EPOCHS=0 skips this entirely -> identical to the two-phase baseline.
+    # Keeps the Phase-2 unfrozen layers (BN still frozen); only the LR schedule
+    # changes, so it cannot alter the architecture or the cascade contract.
+    _p3 = int(getattr(config, "PHASE3_EPOCHS", 0) or 0)
+    if _p3 > 0:
+        from tensorflow.keras.optimizers.schedules import CosineDecay
+        _spe = max(1, getattr(tr_gen, "samples", len(train_df)) // config.BATCH_SIZE + 1)
+        _p3_lr = getattr(config, "PHASE3_LR", 1e-5)
+        print(f"[train] Phase 3 - cosine-annealed refinement "
+              f"({_p3} epochs, lr {_p3_lr:g} -> 0, BN frozen)")
+        model.compile(
+            optimizer=Adam(CosineDecay(_p3_lr, decay_steps=_p3 * _spe)), loss=loss,
+            metrics=["accuracy", Precision(name="precision"), Recall(name="recall")],
+        )
+        cbs3 = [EarlyStopping(monitor="val_loss", patience=4,
+                              restore_best_weights=True, verbose=1)]
+        model.fit(tr_gen, validation_data=va_gen, epochs=_p3,
+                  class_weight=cw, callbacks=cbs3, verbose=1)
+
+    # --- save (experimental runs save ALONGSIDE, never OVER, production) ----
+    # A retrain with any Lever active writes effnet_..._exp.keras so the stable
+    # effnet_..._clean.keras the registry auto-loads is never clobbered. Promote
+    # by renaming only after you measure an improvement on the 800-image test.
+    _exp = (getattr(config, "USE_FOCAL_LOSS", False)
+            or int(getattr(config, "PHASE3_EPOCHS", 0) or 0) > 0
+            or bool(getattr(config, "CLASS_WEIGHT_BOOST", None)))
+    tag = (f"effnet_{variant}_{len(classes)}c{'_clean' if quarantine else ''}"
+           + ("_exp" if _exp else ""))
     out_path = config.MODELS_DIR / f"{tag}.keras"
     model.save(out_path)
     print(f"[train] saved -> {out_path}")

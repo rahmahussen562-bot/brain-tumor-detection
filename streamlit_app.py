@@ -1,5 +1,5 @@
 """
-MindScan - Streamlit clinical UI  (hardened for Streamlit 1.35.0)
+AdaptiveScan - Streamlit clinical UI  (hardened for Streamlit 1.35.0)
 =================================================================
 Modern web UI on the SAME backend (braintumor.BrainTumorPipeline):
 
@@ -119,7 +119,7 @@ from braintumor import clinical_feedback as cf  # noqa: E402
 CACHE_DIR = config.OUT_DIR / "clinical_feedback" / "cache"
 CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
-st.set_page_config(page_title="MindScan - Brain Tumor MRI", page_icon=None,
+st.set_page_config(page_title="AdaptiveScan - Brain Tumor MRI", page_icon=None,
                    layout="wide", initial_sidebar_state="expanded")
 
 
@@ -181,7 +181,7 @@ def safe_image(obj, caption=None, placeholder=None):
 # ===========================================================================
 # Backend (loaded once; models also held in the process-wide registry cache)
 # ===========================================================================
-@st.cache_resource(show_spinner="Loading MindScan models (first run only)...")
+@st.cache_resource(show_spinner="Loading AdaptiveScan models (first run only)...")
 def get_pipeline():
     from braintumor.pipeline import BrainTumorPipeline
     return BrainTumorPipeline(verbose=False)
@@ -345,7 +345,7 @@ def _do_logout():
 def render_login():
     st.markdown('<div class="ms-login">', unsafe_allow_html=True)
     st.markdown('<span class="ms-dot">M</span>', unsafe_allow_html=True)
-    st.markdown("<h2 style='text-align:center;margin:14px 0 2px'>MindScan Clinical</h2>"
+    st.markdown("<h2 style='text-align:center;margin:14px 0 2px'>AdaptiveScan Clinical</h2>"
                 "<p style='text-align:center;color:#64748b;margin-top:0'>"
                 "Secure sign-in &middot; Brain-Tumor MRI Decision Support</p>",
                 unsafe_allow_html=True)
@@ -398,7 +398,7 @@ def render_manager_dashboard():
     from braintumor import seg_eval as se
 
     with st.sidebar:
-        st.markdown("### MindScan")
+        st.markdown("### AdaptiveScan")
         st.markdown('<span class="ms-badge b-role">CLINICAL DIRECTOR</span>',
                     unsafe_allow_html=True)
         st.caption(USER["display_name"])
@@ -549,7 +549,7 @@ if ROLE == "manager":
 # RADIOLOGIST / DOCTOR - sidebar (no system logs, no retraining mechanics)
 # ===========================================================================
 with st.sidebar:
-    st.markdown("### MindScan")
+    st.markdown("### AdaptiveScan")
     st.markdown('<span class="ms-badge b-pred">RADIOLOGIST</span>', unsafe_allow_html=True)
     st.caption(USER["display_name"])
     st.divider()
@@ -927,9 +927,31 @@ elif view == "Clinical Verification":
                             st.warning("Evaluator API unreachable "
                                        f"({type(api_exc).__name__}); correction saved locally only. "
                                        "Start it with:  `uvicorn api.main:app --port 8000`")
-                        safe_image(overlay_mask(base, painted, color=(255, 59, 59)),
-                                   caption="Clinician-corrected mask")
-                        st.json(metrics)
+                        # Response layout: keep the ORIGINAL Grad-CAM and the
+                        # classification report visible alongside the updated
+                        # correction mask, so the clinician retains full context
+                        # (prediction + attention evidence) while verifying.
+                        st.markdown("#### Correction registered")
+                        st.caption("The original Grad-CAM and classification report are "
+                                   "retained for context; this correction updates the mask "
+                                   "only and does not retrain the model.")
+                        rc1, rc2 = st.columns(2)
+                        with rc1:
+                            safe_image(out.get("xai_png") or base,
+                                       caption="Grad-CAM (original prediction)",
+                                       placeholder=ASSETS / "no_xai.png")
+                        with rc2:
+                            safe_image(overlay_mask(base, painted, color=(255, 59, 59)),
+                                       caption="Updated clinician-corrected mask")
+                        st.markdown(
+                            f"**Prediction:** {str(rj['prediction']).upper()} "
+                            f"&nbsp;&middot;&nbsp; **Confidence:** "
+                            f"{rj['confidence'] * 100:.1f}%")
+                        with st.expander("Classification report (unchanged by this "
+                                         "correction)", expanded=True):
+                            st.markdown(out["report_markdown"])
+                        with st.expander("Correction metrics"):
+                            st.json(metrics)
                     except Exception as exc:
                         st.error(f"Could not apply correction: {type(exc).__name__}: {exc}")
             if col_b.button("Clear cache for this image"):
@@ -939,7 +961,7 @@ elif view == "Clinical Verification":
 
 elif view == "AI Co-Pilot":
     # === STEP 2: LLM Clinical Insights ===
-    st.markdown("### MindScan AI Clinical Co-Pilot")
+    st.markdown("### AdaptiveScan AI Clinical Co-Pilot")
     st.caption("Pulls the live segmentation-evaluation analytics from the FastAPI "
                "backend and produces a radiologist-facing interpretation.")
     if st.button("Generate Automated Clinical Report", type="primary"):
@@ -955,7 +977,7 @@ elif view == "AI Co-Pilot":
                         "so metrics register with the API.")
             with st.expander("Raw evaluator metrics (from FastAPI)", expanded=False):
                 st.json(report)
-            with st.spinner("MindScan Co-Pilot is interpreting the results..."):
+            with st.spinner("AdaptiveScan Co-Pilot is interpreting the results..."):
                 try:
                     from braintumor.llm_reporter import segmentation_insight
                     insight = segmentation_insight(report)

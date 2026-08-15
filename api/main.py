@@ -1,8 +1,8 @@
 """
-api/main.py - MindScan FastAPI backend (Automated Segmentation Evaluator).
+api/main.py - AdaptiveScan FastAPI backend (Automated Segmentation Evaluator).
 
 Thin HTTP layer over ``braintumor.seg_eval`` (all logic lives there and is
-unit-testable without a server). NEW backend: MindScan previously had no FastAPI
+unit-testable without a server). NEW backend: AdaptiveScan previously had no FastAPI
 app; this file introduces one.
 
 Run:
@@ -27,7 +27,7 @@ if str(ROOT) not in sys.path:
 from braintumor import seg_eval, clinical_feedback  # noqa: E402
 
 app = FastAPI(
-    title="MindScan Segmentation Evaluator",
+    title="AdaptiveScan Segmentation Evaluator",
     version="1.0.0",
     description="Scores predicted masks against clinician-verified ground truth, "
                 "isolates neck/skull-artifact performance, and tracks learning velocity.",

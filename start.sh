@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# MindScan unified start script for Render (single web service, two processes).
+# AdaptiveScan unified start script for Render (single web service, two processes).
 #
 #   * FastAPI evaluator  -> internal port 8000 (not public)
 #   * Streamlit UI       -> Render's public $PORT

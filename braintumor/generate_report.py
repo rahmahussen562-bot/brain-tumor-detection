@@ -260,7 +260,7 @@ def generate_markdown_report(
     """Render a full case report as a single Markdown string.
 
     When ``verified`` is True (a clinician reviewed/edited the result via the GUI
-    Clinical Verification Panel) the title switches from "MindScan Auto-Generated"
+    Clinical Verification Panel) the title switches from "AdaptiveScan Auto-Generated"
     to "Clinician Verified" (and "and Corrected" when ``corrected`` is True), and a
     verification banner is added.
     """
@@ -272,7 +272,7 @@ def generate_markdown_report(
         title = ("# Brain MRI - Clinician Verified and Corrected Report"
                  if corrected else "# Brain MRI - Clinician Verified Report")
     else:
-        title = "# Brain MRI - MindScan Auto-Generated Tumor Classification Report"
+        title = "# Brain MRI - AdaptiveScan Auto-Generated Tumor Classification Report"
     header = [
         title,
         "",
