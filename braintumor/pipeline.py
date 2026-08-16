@@ -767,5 +767,8 @@ class BrainTumorPipeline:
 
 
 def config_version() -> str:
-    from . import __version__
-    return f"braintumor v{__version__}"
+    try:
+        from . import __version__ as _v
+    except Exception:
+        _v = "unknown"
+    return f"braintumor v{_v}"
