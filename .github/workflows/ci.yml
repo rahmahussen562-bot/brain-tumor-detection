@@ -1,0 +1,35 @@
+name: CI
+
+# Fast, honest checks that need no GPU and no heavy ML deps (no TensorFlow /
+# torch download): compile every source file and import the lightweight core
+# modules. This is enough to catch syntax errors and broken light imports on
+# every push, and it makes the README "Build" badge reflect a real status.
+
+on: [push, pull_request]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install base dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Syntax check (compile all sources)
+        run: |
+          python -m compileall -q braintumor api streamlit_app.py \
+            generate_masks.py run_and_verify_pipeline.py
+
+      - name: Import lightweight core modules (no TensorFlow / torch)
+        run: |
+          python -c "from braintumor import config, clinical_feedback, auth, seg_eval, report_pdf, llm_reporter; print('core imports OK')"
