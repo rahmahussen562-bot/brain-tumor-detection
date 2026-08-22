@@ -1,3 +1,4 @@
+
 # AdaptiveScan: An Adaptive Multi-Pathway Framework for Brain MRI Classification and Segmentation
 
 ![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
@@ -9,6 +10,9 @@
 ![Build](https://img.shields.io/github/actions/workflow/status/kahledawad2019-netizen/Mindscan-brain-Tumor/ci.yml?label=build)
 
 A decoupled, explainable clinical-decision-support framework that turns a single brain-MRI slice into an auditable record: a tumor-type classification, an explainability overlay, a lesion-localization mask, quantitative morphometry, and a structured clinical report. Classification and localization run as two independent pathways and are merged only at the output, so an error in one never cascades into the other.
+
+
+https://github.com/user-attachments/assets/6b449515-0d78-424a-81df-f81ad2641e00
 
 > **Research and educational framework. It is NOT a medical device.**
 > Every output carries a non-diagnostic disclaimer; all predictions and masks must be confirmed by a qualified clinician.
