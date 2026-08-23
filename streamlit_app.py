@@ -19,6 +19,9 @@ Robustness notes (Streamlit 1.35.0):
     avoid the ``_repr_html_ is not a valid Streamlit command`` crash.
   * The whole canvas render is wrapped in try/except -> read-only fallback.
 """
+import os, streamlit as st
+for k, v in st.secrets.items():
+    os.environ.setdefault(k, str(v))
 from __future__ import annotations
 
 import io
