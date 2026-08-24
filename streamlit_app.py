@@ -19,9 +19,6 @@ Robustness notes (Streamlit 1.35.0):
     avoid the ``_repr_html_ is not a valid Streamlit command`` crash.
   * The whole canvas render is wrapped in try/except -> read-only fallback.
 """
-import os, streamlit as st
-for k, v in st.secrets.items():
-    os.environ.setdefault(k, str(v))
 from __future__ import annotations
 
 import io
@@ -39,6 +36,26 @@ ROOT = Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 ASSETS = ROOT / "assets"
+
+# --- Streamlit Cloud secrets -> os.environ ---------------------------------
+# MUST run BEFORE importing anything from ``braintumor``: braintumor.registry's
+# remote-model fetch reads env vars (ADAPTIVESCAN_HF_REPO, EFFNET_B2_4C_URL, ...)
+# On Streamlit Cloud those values live in st.secrets; copy them into os.environ
+# so the registry's on-first-run download can see them. setdefault() means a real
+# environment variable always wins over a secret of the same name.
+import os  # noqa: E402
+
+
+def _bridge_secrets_to_env() -> None:
+    try:
+        for _k, _v in st.secrets.items():
+            if isinstance(_v, (str, int, float, bool)):
+                os.environ.setdefault(str(_k), str(_v))
+    except Exception:
+        pass  # no secrets configured (e.g. local dev) is fine
+
+
+_bridge_secrets_to_env()
 
 
 # ===========================================================================
@@ -187,7 +204,20 @@ def safe_image(obj, caption=None, placeholder=None):
 @st.cache_resource(show_spinner="Loading AdaptiveScan models (first run only)...")
 def get_pipeline():
     from braintumor.pipeline import BrainTumorPipeline
-    return BrainTumorPipeline(verbose=False)
+    try:
+        return BrainTumorPipeline(verbose=False)
+    except RuntimeError as e:
+        # Enrich 'No 4-class model found' with the exact dirs searched and the
+        # remote env-var status, and echo it to stderr so it lands in the Cloud
+        # logs ('Manage app' -> logs), not just the browser.
+        try:
+            from braintumor.registry import ModelRegistry
+            diag = ModelRegistry().diagnostics()
+        except Exception as de:
+            diag = f"(diagnostics unavailable: {de})"
+        print(f"[get_pipeline] model load failed: {e}\n{diag}",
+              file=sys.stderr, flush=True)
+        raise RuntimeError(f"{e}\n\n{diag}") from e
 
 
 # ===========================================================================

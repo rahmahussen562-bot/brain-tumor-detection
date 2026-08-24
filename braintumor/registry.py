@@ -22,6 +22,10 @@ to raw [0,255] (the EfficientNet convention used by every recent model here).
 from __future__ import annotations
 
 import json
+import os
+import re
+import sys
+import traceback
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -71,6 +75,127 @@ KNOWN_MODELS: List[ModelSpec] = [
 ]
 
 _BY_NAME: Dict[str, ModelSpec] = {m.filename: m for m in KNOWN_MODELS}
+
+
+# ---------------------------------------------------------------------------
+# Remote model weights (cloud deploy, e.g. Streamlit Cloud).
+#
+# Trained .keras files are too large for GitHub, so on first run the registry
+# downloads any configured file that is missing from MODELS_DIR - BEFORE it
+# scans the disk. Configure the SOURCE via environment variables (set these in
+# Streamlit Cloud "Advanced settings" -> Secrets) so no URLs or tokens are ever
+# committed to the repo. Two source kinds are supported per file:
+#
+#   Hugging Face Hub (recommended, most reliable):
+#       ADAPTIVESCAN_HF_REPO   e.g. "your-username/adaptivescan-models"
+#       HF_TOKEN               only if the HF repo is private
+#
+#   Direct link / Google Drive (via gdown):
+#       EFFNET_B2_4C_URL       an HF "resolve" URL, or a Google-Drive share link
+#       FUSION_4C_URL          (optional dual-backbone fusion model)
+#
+# If no source is configured, this is a silent no-op (local dev, where the
+# .keras files already sit in models/). Only the primary 4-class backbone is
+# REQUIRED for the app to boot; the rest are optional.
+# ---------------------------------------------------------------------------
+# Files the app cannot start without (the pipeline needs a 4-class model).
+REQUIRED_REMOTE_MODELS: List[str] = ["effnet_b2_4c_clean.keras"]
+
+
+def _log(msg: str) -> None:
+    """Log to stderr so messages appear in Streamlit Cloud 'Manage app' logs."""
+    print(f"[registry] {msg}", file=sys.stderr, flush=True)
+
+
+def remote_models() -> Dict[str, Dict[str, str]]:
+    """filename -> source map, reading env vars AT CALL TIME (not import time).
+
+    Read lazily so it works no matter WHEN the deploy platform injects its
+    secrets into os.environ. Reading them at import time was the original bug:
+    importing ``braintumor.registry`` before the Streamlit secrets bridge ran
+    captured empty strings, so no download was ever attempted.
+    """
+    hf_repo = os.environ.get("ADAPTIVESCAN_HF_REPO", "").strip()
+    return {
+        "effnet_b2_4c_clean.keras": {
+            "hf_repo": hf_repo,
+            "hf_file": os.environ.get("ADAPTIVESCAN_HF_FILE",
+                                      "effnet_b2_4c_clean.keras").strip(),
+            "url": os.environ.get("EFFNET_B2_4C_URL", "").strip(),
+        },
+        "fusion_eff_xcep_4c_clean.keras": {
+            "hf_repo": hf_repo,
+            "hf_file": "fusion_eff_xcep_4c_clean.keras",
+            "url": os.environ.get("FUSION_4C_URL", "").strip(),
+        },
+    }
+
+
+def _gdrive_direct(url: str) -> str:
+    """Normalize any Google-Drive share URL to the direct-download form
+    ``https://drive.google.com/uc?id=FILE_ID``; unchanged if no id is found."""
+    m = (re.search(r"/d/([A-Za-z0-9_-]{10,})", url)
+         or re.search(r"[?&]id=([A-Za-z0-9_-]{10,})", url))
+    return f"https://drive.google.com/uc?id={m.group(1)}" if m else url
+
+
+def _download_model(filename: str, dest: Path, src: Dict[str, str]) -> bool:
+    """Fetch one weights file to ``dest`` from its configured source.
+
+    Tries Hugging Face Hub first (``hf_repo``), then a direct URL / Google-Drive
+    link (``url``, via gdown with a normalized ?id= form and a fuzzy retry).
+    Exceptions are never re-raised, but the FULL traceback is logged to stderr
+    so the reason is visible in the Cloud logs. Returns True iff ``dest`` exists.
+    """
+    dest.parent.mkdir(parents=True, exist_ok=True)
+
+    # 1) Hugging Face Hub -----------------------------------------------------
+    repo = src.get("hf_repo")
+    if repo:
+        try:
+            from huggingface_hub import hf_hub_download
+            _log(f"fetching {filename} from HF Hub '{repo}' -> {dest.parent}")
+            got = Path(hf_hub_download(
+                repo_id=repo, filename=src.get("hf_file", filename),
+                local_dir=str(dest.parent),
+                token=os.environ.get("HF_TOKEN") or None))
+            if got.exists() and got.resolve() != dest.resolve():
+                import shutil
+                shutil.copy(got, dest)
+            if dest.exists():
+                _log(f"OK: saved {dest} ({dest.stat().st_size / 1e6:.1f} MB)")
+                return True
+            _log(f"HF Hub call returned but {dest} is missing")
+        except Exception:
+            _log(f"HF Hub download FAILED for {filename}:\n{traceback.format_exc()}")
+
+    # 2) Direct URL / Google Drive -------------------------------------------
+    url = src.get("url")
+    if url:
+        try:
+            if "drive.google.com" in url:
+                import gdown
+                direct = _gdrive_direct(url)
+                _log(f"fetching {filename} via gdown: {direct} -> {dest}")
+                gdown.download(direct, str(dest), quiet=False, fuzzy=True)
+                if not dest.exists():
+                    _log("gdown ?id= form produced nothing; retrying original URL (fuzzy)")
+                    gdown.download(url, str(dest), quiet=False, fuzzy=True)
+            else:
+                import urllib.request
+                _log(f"fetching {filename} from {url} -> {dest}")
+                urllib.request.urlretrieve(url, str(dest))
+            if dest.exists():
+                _log(f"OK: saved {dest} ({dest.stat().st_size / 1e6:.1f} MB)")
+                return True
+            _log(f"URL download returned but {dest} is missing")
+        except Exception:
+            _log(f"URL download FAILED for {filename}:\n{traceback.format_exc()}")
+
+    if not repo and not url:
+        _log(f"NO remote source configured for {filename} - set "
+             "ADAPTIVESCAN_HF_REPO (+ upload the file) or EFFNET_B2_4C_URL")
+    return False
 
 
 @dataclass
@@ -137,7 +262,50 @@ class ModelRegistry:
         )
         self._found: Dict[str, ResolvedModel] = {}   # role -> best ResolvedModel
         self._unknown: List[Path] = []
+        try:
+            self._ensure_local_models()               # cloud deploy: fetch if missing
+        except Exception as e:                         # never block on download
+            print(f"[registry] model auto-download skipped: {e}")
         self._scan()
+
+    # ------------------------------------------------------------------
+    def _ensure_local_models(self) -> None:
+        """Download any configured remote model missing from disk (runs BEFORE
+        ``_scan``). The download target is ``self.search_dirs[0]`` - which IS one
+        of the dirs ``_scan`` globs - so a fetched file is guaranteed to be found
+        by the very next scan. No-op when no remote source is configured (local
+        dev, where the weights already sit in ``models/``).
+        """
+        search = [Path(d) for d in self.search_dirs]
+        target = search[0] if search else config.MODELS_DIR
+        for filename, src in remote_models().items():           # read env NOW
+            if not (src.get("hf_repo") or src.get("url")):
+                continue  # no source configured -> stay quiet (local dev)
+            if any((d / filename).exists() for d in search):
+                _log(f"{filename} already on disk; skipping download")
+                continue
+            in_search = target in search
+            _log(f"{filename} missing; fetching into {target} "
+                 f"(target is a scanned search dir: {in_search})")
+            ok = _download_model(filename, target / filename, src)
+            if not ok and filename in REQUIRED_REMOTE_MODELS:
+                _log(f"WARNING: required model '{filename}' NOT obtained - the "
+                     "pipeline will report 'No 4-class model found'.")
+
+    # ------------------------------------------------------------------
+    def diagnostics(self) -> str:
+        """Deploy diagnostics for error messages / logs: where we scanned, what
+        is present, and whether the remote-fetch env vars are set."""
+        lines = ["ModelRegistry diagnostics", "  search_dirs (scanned for *.keras):"]
+        for d in self.search_dirs:
+            dp = Path(d)
+            found = sorted(p.name for p in dp.glob("*.keras")) if dp.exists() else []
+            lines.append(f"    - {dp}  exists={dp.exists()}  keras={found or 'NONE'}")
+        env = {k: ("SET" if os.environ.get(k) else "unset") for k in
+               ("ADAPTIVESCAN_HF_REPO", "HF_TOKEN", "EFFNET_B2_4C_URL", "FUSION_4C_URL")}
+        lines.append(f"  remote-fetch env vars: {env}")
+        lines.append(f"  required remote models: {REQUIRED_REMOTE_MODELS}")
+        return "\n".join(lines)
 
     # ------------------------------------------------------------------
     def _scan(self) -> None:
