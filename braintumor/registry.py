@@ -107,26 +107,42 @@ def _log(msg: str) -> None:
     print(f"[registry] {msg}", file=sys.stderr, flush=True)
 
 
-def remote_models() -> Dict[str, Dict[str, str]]:
-    """filename -> source map, reading env vars AT CALL TIME (not import time).
+def _cfg(key: str, default: str = "") -> str:
+    """Resolve a config value from os.environ, FALLING BACK to st.secrets.
 
-    Read lazily so it works no matter WHEN the deploy platform injects its
-    secrets into os.environ. Reading them at import time was the original bug:
-    importing ``braintumor.registry`` before the Streamlit secrets bridge ran
-    captured empty strings, so no download was ever attempted.
+    Streamlit Cloud injects secrets into ``st.secrets``; they only reach
+    ``os.environ`` if the app-level bridge ran first. Reading st.secrets here too
+    makes the registry self-sufficient - it fetches the model even if that bridge
+    was bypassed. Returns a stripped string, or ``default`` when nothing is set.
     """
-    hf_repo = os.environ.get("ADAPTIVESCAN_HF_REPO", "").strip()
+    v = os.environ.get(key)
+    if v and v.strip():
+        return v.strip()
+    try:
+        import streamlit as st  # present on Streamlit Cloud
+        sv = st.secrets.get(key)
+        if sv:
+            return str(sv).strip()
+    except Exception:
+        pass
+    return default
+
+
+def remote_models() -> Dict[str, Dict[str, str]]:
+    """filename -> source map, resolved AT CALL TIME from env vars / st.secrets
+    (never at import time - that was the original bug that skipped the download).
+    """
+    hf_repo = _cfg("ADAPTIVESCAN_HF_REPO")
     return {
         "effnet_b2_4c_clean.keras": {
             "hf_repo": hf_repo,
-            "hf_file": os.environ.get("ADAPTIVESCAN_HF_FILE",
-                                      "effnet_b2_4c_clean.keras").strip(),
-            "url": os.environ.get("EFFNET_B2_4C_URL", "").strip(),
+            "hf_file": _cfg("ADAPTIVESCAN_HF_FILE", "effnet_b2_4c_clean.keras"),
+            "url": _cfg("EFFNET_B2_4C_URL"),
         },
         "fusion_eff_xcep_4c_clean.keras": {
             "hf_repo": hf_repo,
             "hf_file": "fusion_eff_xcep_4c_clean.keras",
-            "url": os.environ.get("FUSION_4C_URL", "").strip(),
+            "url": _cfg("FUSION_4C_URL"),
         },
     }
 
@@ -158,7 +174,7 @@ def _download_model(filename: str, dest: Path, src: Dict[str, str]) -> bool:
             got = Path(hf_hub_download(
                 repo_id=repo, filename=src.get("hf_file", filename),
                 local_dir=str(dest.parent),
-                token=os.environ.get("HF_TOKEN") or None))
+                token=_cfg("HF_TOKEN") or None))
             if got.exists() and got.resolve() != dest.resolve():
                 import shutil
                 shutil.copy(got, dest)
@@ -301,7 +317,7 @@ class ModelRegistry:
             dp = Path(d)
             found = sorted(p.name for p in dp.glob("*.keras")) if dp.exists() else []
             lines.append(f"    - {dp}  exists={dp.exists()}  keras={found or 'NONE'}")
-        env = {k: ("SET" if os.environ.get(k) else "unset") for k in
+        env = {k: ("SET" if _cfg(k) else "unset") for k in
                ("ADAPTIVESCAN_HF_REPO", "HF_TOKEN", "EFFNET_B2_4C_URL", "FUSION_4C_URL")}
         lines.append(f"  remote-fetch env vars: {env}")
         lines.append(f"  required remote models: {REQUIRED_REMOTE_MODELS}")

@@ -47,12 +47,19 @@ import os  # noqa: E402
 
 
 def _bridge_secrets_to_env() -> None:
+    synced = []
     try:
         for _k, _v in st.secrets.items():
             if isinstance(_v, (str, int, float, bool)):
-                os.environ.setdefault(str(_k), str(_v))
+                os.environ[str(_k)] = str(_v)      # secret wins over any stray env
+                synced.append(str(_k))
     except Exception:
         pass  # no secrets configured (e.g. local dev) is fine
+    # Log the KEYS synced (never the values) so the Cloud logs confirm the bridge
+    # ran and set ADAPTIVESCAN_HF_REPO before the model registry initializes.
+    if synced:
+        print(f"[secrets] synced {len(synced)} key(s) to env: {sorted(synced)}",
+              file=sys.stderr, flush=True)
 
 
 _bridge_secrets_to_env()
