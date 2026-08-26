@@ -8,4 +8,4 @@ segmentation, fusion) are imported explicitly by callers, so importing the
 package itself stays cheap. Only package-level metadata lives here.
 """
 
-__version__ = "1.0.0"
+__version__ = "1.0.1"

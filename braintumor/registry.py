@@ -115,14 +115,18 @@ def _cfg(key: str, default: str = "") -> str:
     makes the registry self-sufficient - it fetches the model even if that bridge
     was bypassed. Returns a stripped string, or ``default`` when nothing is set.
     """
+    # 1) os.environ (the app-level st.secrets->env bridge, or a real env var)
     v = os.environ.get(key)
-    if v and v.strip():
-        return v.strip()
+    if v and str(v).strip():
+        return str(v).strip()
+    # 2) st.secrets directly - canonical `in` + `[]` access (version-safe; do NOT
+    #    rely on st.secrets.get(), which is not guaranteed across versions).
     try:
         import streamlit as st  # present on Streamlit Cloud
-        sv = st.secrets.get(key)
-        if sv:
-            return str(sv).strip()
+        if key in st.secrets:
+            sv = st.secrets[key]
+            if sv is not None and str(sv).strip():
+                return str(sv).strip()
     except Exception:
         pass
     return default
@@ -294,6 +298,16 @@ class ModelRegistry:
         """
         search = [Path(d) for d in self.search_dirs]
         target = search[0] if search else config.MODELS_DIR
+        # LOUD startup diagnostic: prints on every registry init so the Cloud logs
+        # reveal (a) which build is running and (b) whether the secret resolved.
+        try:
+            from . import __version__ as _v
+        except Exception:
+            _v = "?"
+        _hf = _cfg("ADAPTIVESCAN_HF_REPO")
+        _log(f"remote-fetch check (braintumor v{_v}): ADAPTIVESCAN_HF_REPO = "
+             + (repr(_hf) if _hf else "<EMPTY: not set in Secrets or unreadable>")
+             + f"; download target = {target}")
         for filename, src in remote_models().items():           # read env NOW
             if not (src.get("hf_repo") or src.get("url")):
                 continue  # no source configured -> stay quiet (local dev)
