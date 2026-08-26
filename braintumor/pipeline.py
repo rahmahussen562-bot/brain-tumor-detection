@@ -100,8 +100,10 @@ class BrainTumorPipeline:
         primary = self.reg.latest_4class()
         if primary is None:
             raise RuntimeError(
-                "No 4-class model found. Train one (python -m braintumor.train_4class) "
-                "or place a .keras model in artifacts/models / stadge2.")
+                "No 4-class model found. On a cloud deploy, set ADAPTIVESCAN_HF_REPO "
+                "(and upload the .keras to that HF repo) so it downloads on first "
+                "boot; locally, train one (python -m braintumor.train_4class) or "
+                "place a .keras model in models/ (also scanned: artifacts/models).")
         self.primary: ResolvedModel = primary
         self.primary_model = primary.load()
 

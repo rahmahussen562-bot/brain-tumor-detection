@@ -32,6 +32,13 @@ import numpy as np
 from PIL import Image
 import streamlit as st
 
+# set_page_config MUST be the very first Streamlit command in the script - before
+# st.secrets access, the canvas import, or any braintumor import - otherwise
+# Streamlit raises: "set_page_config() can only be called once per app page, and
+# must be called as the first Streamlit command in your script."
+st.set_page_config(page_title="AdaptiveScan - Brain Tumor MRI", page_icon=None,
+                   layout="wide", initial_sidebar_state="expanded")
+
 ROOT = Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -145,9 +152,8 @@ from braintumor import clinical_feedback as cf  # noqa: E402
 
 CACHE_DIR = config.OUT_DIR / "clinical_feedback" / "cache"
 CACHE_DIR.mkdir(parents=True, exist_ok=True)
-
-st.set_page_config(page_title="AdaptiveScan - Brain Tumor MRI", page_icon=None,
-                   layout="wide", initial_sidebar_state="expanded")
+# (st.set_page_config was moved to the top of the file - it must be the first
+#  Streamlit command, before st.secrets and the braintumor imports above.)
 
 
 # ===========================================================================
@@ -210,21 +216,40 @@ def safe_image(obj, caption=None, placeholder=None):
 # ===========================================================================
 @st.cache_resource(show_spinner="Loading AdaptiveScan models (first run only)...")
 def get_pipeline():
+    """Load the pipeline, or return None on ANY failure (NEVER raise), so the app
+    can render a clean 'models unavailable' banner instead of a red crash screen
+    on Streamlit Cloud."""
     from braintumor.pipeline import BrainTumorPipeline
     try:
         return BrainTumorPipeline(verbose=False)
-    except RuntimeError as e:
-        # Enrich 'No 4-class model found' with the exact dirs searched and the
-        # remote env-var status, and echo it to stderr so it lands in the Cloud
-        # logs ('Manage app' -> logs), not just the browser.
+    except Exception as e:
+        # Log the exact dirs searched + remote env-var status to stderr so the
+        # reason is visible in the Cloud logs ('Manage app' -> logs).
         try:
             from braintumor.registry import ModelRegistry
             diag = ModelRegistry().diagnostics()
         except Exception as de:
             diag = f"(diagnostics unavailable: {de})"
-        print(f"[get_pipeline] model load failed: {e}\n{diag}",
+        print(f"[get_pipeline] model load FAILED: {e}\n{diag}",
               file=sys.stderr, flush=True)
-        raise RuntimeError(f"{e}\n\n{diag}") from e
+        return None
+
+
+def _render_models_unavailable() -> None:
+    """Non-crashing banner shown when model weights are not available (e.g. a
+    cloud deploy without the weights). Halts this run cleanly - no red screen."""
+    st.error(
+        "Model weights are not available on this server, so predictions are "
+        "disabled. On Streamlit Cloud: set **ADAPTIVESCAN_HF_REPO** "
+        "(e.g. `rahmahussen/adaptivescan-models`) in the app **Secrets**, then "
+        "**Reboot** the app so the weights download on first boot.")
+    try:
+        from braintumor.registry import ModelRegistry
+        with st.expander("Diagnostics - dirs searched and which secrets are set"):
+            st.code(ModelRegistry().diagnostics())
+    except Exception:
+        pass
+    st.stop()
 
 
 # ===========================================================================
@@ -596,6 +621,8 @@ with st.sidebar:
     if st.button("Load / reload models"):
         get_pipeline.clear()
     pipe = get_pipeline()
+    if pipe is None:
+        _render_models_unavailable()      # clean banner + st.stop(); no red crash
     seg_tier = ("MedSAM/SAM" if pipe._sam.available
                 else "Attention U-Net" if pipe._unet.available
                 else "core-seed fallback")
