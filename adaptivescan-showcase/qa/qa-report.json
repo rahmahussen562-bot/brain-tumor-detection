@@ -1,0 +1,232 @@
+[
+  {
+    "area": "mobile-375 · horizontal scroll",
+    "status": "PASS",
+    "detail": "no page-level horizontal scroll (375px)"
+  },
+  {
+    "area": "mobile-375 · images",
+    "status": "PASS",
+    "detail": "23 images loaded"
+  },
+  {
+    "area": "mobile-375 · tap targets ≥44px",
+    "status": "PASS",
+    "detail": "all controls meet the 44px minimum"
+  },
+  {
+    "area": "mobile-375 · console",
+    "status": "PASS",
+    "detail": "no console errors"
+  },
+  {
+    "area": "mobile-375 · network",
+    "status": "PASS",
+    "detail": "no failed requests"
+  },
+  {
+    "area": "mobile · menu opens",
+    "status": "PASS",
+    "detail": ""
+  },
+  {
+    "area": "tablet-768 · horizontal scroll",
+    "status": "PASS",
+    "detail": "no page-level horizontal scroll (768px)"
+  },
+  {
+    "area": "tablet-768 · images",
+    "status": "PASS",
+    "detail": "23 images loaded"
+  },
+  {
+    "area": "tablet-768 · console",
+    "status": "PASS",
+    "detail": "no console errors"
+  },
+  {
+    "area": "tablet-768 · network",
+    "status": "PASS",
+    "detail": "no failed requests"
+  },
+  {
+    "area": "desktop-1440 · horizontal scroll",
+    "status": "PASS",
+    "detail": "no page-level horizontal scroll (1440px)"
+  },
+  {
+    "area": "desktop-1440 · images",
+    "status": "PASS",
+    "detail": "23 images loaded"
+  },
+  {
+    "area": "desktop-1440 · console",
+    "status": "PASS",
+    "detail": "no console errors"
+  },
+  {
+    "area": "desktop-1440 · network",
+    "status": "PASS",
+    "detail": "no failed requests"
+  },
+  {
+    "area": "lightbox · opens",
+    "status": "PASS",
+    "detail": "title \"Two independent pathways\", focus on #lb-close"
+  },
+  {
+    "area": "lightbox · arrow keys",
+    "status": "PASS",
+    "detail": "advanced to \"The failure this design removes\""
+  },
+  {
+    "area": "lightbox · Escape closes",
+    "status": "PASS",
+    "detail": ""
+  },
+  {
+    "area": "a11y · alt text",
+    "status": "PASS",
+    "detail": "every image has an alt attribute"
+  },
+  {
+    "area": "a11y · link names",
+    "status": "PASS",
+    "detail": "every link has an accessible name"
+  },
+  {
+    "area": "a11y · button names",
+    "status": "PASS",
+    "detail": "every button has an accessible name"
+  },
+  {
+    "area": "a11y · heading order",
+    "status": "PASS",
+    "detail": "no skipped heading levels"
+  },
+  {
+    "area": "a11y · document",
+    "status": "PASS",
+    "detail": "h1×1, lang=\"en\", skip-link true"
+  },
+  {
+    "area": "a11y · keyboard focus order",
+    "status": "PASS",
+    "detail": "Skip to content → AdaptiveScan → How it works → Product → Demos → Research → Team → Explore → Launch app → View live app"
+  },
+  {
+    "area": "a11y · text contrast (WCAG AA)",
+    "status": "PASS",
+    "detail": "all sampled text meets AA"
+  },
+  {
+    "area": "team · member count",
+    "status": "PASS",
+    "detail": "6 cards"
+  },
+  {
+    "area": "team · no dead or placeholder buttons",
+    "status": "PASS",
+    "detail": "no disabled or non-link controls in any card"
+  },
+  {
+    "area": "team · CTA wording",
+    "status": "PASS",
+    "detail": "only \"View portfolio\" and \"View CV\" (4 CTAs)"
+  },
+  {
+    "area": "team · no \"coming soon\" anywhere",
+    "status": "PASS",
+    "detail": "phrase absent"
+  },
+  {
+    "area": "team · Habiba Emam",
+    "status": "WARN",
+    "detail": "no destination — neither a portfolio URL nor a CV file has been supplied"
+  },
+  {
+    "area": "team · Nouran Anwar Hanfy → View portfolio",
+    "status": "PASS",
+    "detail": "https://numeric-narrative-hub.lovable.app/"
+  },
+  {
+    "area": "team · Rahma Ahmed Hussein → View portfolio",
+    "status": "PASS",
+    "detail": "https://rahma-ai-studio.lovable.app"
+  },
+  {
+    "area": "team · Rawan Yehia Mohamed → View portfolio",
+    "status": "PASS",
+    "detail": "https://rawanyehiaismail.lovable.app/"
+  },
+  {
+    "area": "team · Rowan Harby Eissa",
+    "status": "WARN",
+    "detail": "no destination — neither a portfolio URL nor a CV file has been supplied"
+  },
+  {
+    "area": "team · Zeinab El-keilany → View CV",
+    "status": "PASS",
+    "detail": "/team/cv/zeinab-el-keilany-cv.pdf · HTTP 200 · application/pdf"
+  },
+  {
+    "area": "team · CV filename matches Zeinab El-keilany",
+    "status": "PASS",
+    "detail": "/team/cv/zeinab-el-keilany-cv.pdf"
+  },
+  {
+    "area": "demos · two slots present",
+    "status": "PASS",
+    "detail": "Demo 01: Successful AI analysis | Demo 02: Clinician-guided refinement"
+  },
+  {
+    "area": "demos · no empty or broken frames",
+    "status": "PASS",
+    "detail": "Demo 01 poster plate 286px | Demo 02 poster plate 286px"
+  },
+  {
+    "area": "privacy · no contact details in page text",
+    "status": "PASS",
+    "detail": "no phone numbers or email addresses rendered on the page"
+  },
+  {
+    "area": "links · in-page anchors",
+    "status": "PASS",
+    "detail": "8 anchors all resolve"
+  },
+  {
+    "area": "links · /team/cv/zeinab-el-keilany-cv.pdf",
+    "status": "PASS",
+    "detail": "HTTP 200 · application/pdf"
+  },
+  {
+    "area": "links · /paper/ActiveClinician.pdf",
+    "status": "PASS",
+    "detail": "HTTP 200 · application/pdf"
+  },
+  {
+    "area": "links · brain-tumor-detection-b3zyyxbacegvonwnh2mk8k.streamlit.app",
+    "status": "WARN",
+    "detail": "not reachable from this sandbox (egress-filtered) — verified separately"
+  },
+  {
+    "area": "links · numeric-narrative-hub.lovable.app/",
+    "status": "WARN",
+    "detail": "not reachable from this sandbox (egress-filtered) — verified separately"
+  },
+  {
+    "area": "links · rahma-ai-studio.lovable.app",
+    "status": "WARN",
+    "detail": "not reachable from this sandbox (egress-filtered) — verified separately"
+  },
+  {
+    "area": "links · rawanyehiaismail.lovable.app/",
+    "status": "WARN",
+    "detail": "not reachable from this sandbox (egress-filtered) — verified separately"
+  },
+  {
+    "area": "links · github.com/rahmahussen562-bot/brain-tumor-detection",
+    "status": "WARN",
+    "detail": "HTTP 403 · \"\""
+  }
+]

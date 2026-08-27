@@ -1,0 +1,20 @@
+/* =========================================================================
+   Typefaces — self-hosted.
+
+   Served from our own origin rather than a third-party CDN: one less network
+   dependency, no cross-origin request, and the page renders correctly on
+   conference wi-fi that filters external font hosts. Only the Latin subset
+   and the weights actually used are shipped.
+   ========================================================================= */
+
+/* Display — Source Serif 4 (variable, optical size + weight) */
+@import '@fontsource-variable/source-serif-4/wght.css';
+
+/* Body / UI — IBM Plex Sans */
+@import '@fontsource/ibm-plex-sans/latin-400.css';
+@import '@fontsource/ibm-plex-sans/latin-500.css';
+@import '@fontsource/ibm-plex-sans/latin-600.css';
+
+/* Data, labels, measurements — IBM Plex Mono */
+@import '@fontsource/ibm-plex-mono/latin-400.css';
+@import '@fontsource/ibm-plex-mono/latin-500.css';
