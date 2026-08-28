@@ -34,7 +34,9 @@ const record = (area, status, detail) => {
 };
 
 // The container ships a pinned Chromium; use it rather than downloading one.
-const PINNED = '/opt/pw-browsers/chromium-1194/chrome-linux/chrome';
+const PINNED = process.platform === 'win32'
+  ? 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
+  : '/opt/pw-browsers/chromium-1194/chrome-linux/chrome';
 const browser = await chromium.launch(
   fs.existsSync(PINNED) ? { executablePath: PINNED } : {}
 );
@@ -303,6 +305,9 @@ const demos = await page.evaluate(() =>
     hasVideo: !!el.querySelector('video'),
     hasPlate: !!el.querySelector('.demo__plate'),
     plateHeight: el.querySelector('.demo__plate, video')?.getBoundingClientRect().height || 0,
+    source: el.querySelector('video source')?.getAttribute('src') || '',
+    controls: el.querySelector('video')?.controls || false,
+    preload: el.querySelector('video')?.preload || '',
   }))
 );
 record('demos · two slots present', demos.length === 2 ? 'PASS' : 'FAIL',
@@ -310,6 +315,12 @@ record('demos · two slots present', demos.length === 2 ? 'PASS' : 'FAIL',
 const emptyFrames = demos.filter((d) => !d.hasVideo && !d.hasPlate);
 record('demos · no empty or broken frames', emptyFrames.length ? 'FAIL' : 'PASS',
   emptyFrames.length ? emptyFrames.map((d) => d.n).join(', ') : demos.map((d) => `${d.n} ${d.hasVideo ? 'video' : 'poster plate'} ${Math.round(d.plateHeight)}px`).join(' | '));
+const missingVideos = demos.filter((d) => !d.hasVideo);
+record('demos · both real recordings rendered', missingVideos.length ? 'FAIL' : 'PASS',
+  missingVideos.length ? missingVideos.map((d) => d.n).join(', ') : demos.map((d) => d.source).join(' | '));
+const badVideoConfig = demos.filter((d) => !d.controls || d.preload !== 'metadata');
+record('demos · player controls and metadata preload', badVideoConfig.length ? 'FAIL' : 'PASS',
+  badVideoConfig.length ? badVideoConfig.map((d) => d.n).join(', ') : 'native controls enabled; preload=metadata');
 
 /* --- no personal contact details leaked into the page text --- */
 const leak = await page.evaluate(() => {

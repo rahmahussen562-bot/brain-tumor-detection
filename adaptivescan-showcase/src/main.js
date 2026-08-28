@@ -31,14 +31,14 @@ const TEAM = [
   {
     name: 'Habiba Emam',
     role: 'TechTens · AdaptiveScan',
-    photo: null,
+    photo: '/img/team-habiba.jpg',
     portfolio: null,
-    cv: null, // supplied file is a macOS alias stub, not a résumé
+    cv: null,
   },
   {
     name: 'Nouran Anwar Hanfy',
     role: 'AI & Data Analyst',
-    photo: null,
+    photo: '/img/team-nouran.jpg',
     portfolio: 'https://numeric-narrative-hub.lovable.app/',
     cv: null,
   },
@@ -52,7 +52,7 @@ const TEAM = [
   {
     name: 'Rawan Yehia Mohamed',
     role: 'Data Analyst',
-    photo: null,
+    photo: '/img/team-rawan.jpg',
     portfolio: 'https://rawanyehiaismail.lovable.app/',
     cv: null,
   },
@@ -61,12 +61,12 @@ const TEAM = [
     role: 'TechTens · AdaptiveScan',
     photo: null,
     portfolio: null,
-    cv: null, // no folder or file supplied for this member
+    cv: null,
   },
   {
     name: 'Zeinab El-keilany',
     role: 'Healthcare Data Analyst',
-    photo: null,
+    photo: '/img/team-zainab.jpg',
     portfolio: null,
     cv: '/team/cv/zeinab-el-keilany-cv.pdf',
   },
@@ -150,8 +150,8 @@ const STEPS = [
 const DEMOS = [
   {
     n: 'Demo 01',
-    t: 'Successful AI analysis',
-    d: 'A real AdaptiveScan case demonstrating classification and successful lesion segmentation.',
+    t: 'Successful AI Analysis',
+    d: 'A real AdaptiveScan workflow demonstrating brain MRI analysis, classification, and successful lesion segmentation.',
     src: '/demos/demo-success.mp4',
     poster: '/demos/demo-success.jpg',
     accent: '#3FA9B8',
@@ -159,8 +159,8 @@ const DEMOS = [
   },
   {
     n: 'Demo 02',
-    t: 'Clinician-guided refinement',
-    d: 'A case where the clinician reviews the initial segmentation, corrects the boundary, and stores verified feedback.',
+    t: 'Clinician-Guided Refinement',
+    d: 'A real AdaptiveScan case where the initial segmentation requires refinement, the clinician corrects the tumor boundary, and the verified feedback is preserved by the system.',
     src: '/demos/demo-clinician-refinement.mp4',
     poster: '/demos/demo-clinician-refinement.jpg',
     accent: '#5FBF92',
@@ -275,7 +275,7 @@ function posterPlate(d) {
 
 function demoCard(d, hasVideo) {
   const frame = hasVideo
-    ? `<video controls preload="none" playsinline poster="${d.poster}" width="640" height="360">
+    ? `<video controls preload="metadata" playsinline width="640" height="360">
          <source src="${d.src}" type="video/mp4">
          Your browser cannot play this video. <a href="${d.src}">Download the recording</a>.
        </video>`
