@@ -1,0 +1,36 @@
+{
+  "origin": "https://adaptivescan.vercel.app",
+  "codes": {
+    "qr-app.svg": {
+      "url": "https://brain-tumor-detection-b3zyyxbacegvonwnh2mk8k.streamlit.app/",
+      "scanned": "https://brain-tumor-detection-b3zyyxbacegvonwnh2mk8k.streamlit.app/",
+      "validation": "PASS"
+    },
+    "qr-github.svg": {
+      "url": "https://github.com/rahmahussen562-bot/brain-tumor-detection",
+      "scanned": "https://github.com/rahmahussen562-bot/brain-tumor-detection",
+      "validation": "PASS"
+    },
+    "qr-paper.svg": {
+      "url": "https://adaptivescan.vercel.app/paper/ActiveClinician.pdf",
+      "scanned": "https://adaptivescan.vercel.app/paper/ActiveClinician.pdf",
+      "validation": "PASS"
+    },
+    "qr-demos.svg": {
+      "url": "https://adaptivescan.vercel.app/#demos",
+      "scanned": "https://adaptivescan.vercel.app/#demos",
+      "validation": "PASS"
+    },
+    "qr-adaptivescan-showcase.svg": {
+      "url": "https://adaptivescan.vercel.app/",
+      "scanned": "https://adaptivescan.vercel.app/",
+      "validation": "PASS"
+    },
+    "qr-showcase-preview.svg": {
+      "url": "https://claude.ai/code/artifact/1370de69-0aa3-4ce2-b7b2-863e35fff67e",
+      "scanned": "https://claude.ai/code/artifact/1370de69-0aa3-4ce2-b7b2-863e35fff67e",
+      "validation": "PASS",
+      "note": "interim hosted preview; replaced by the Vercel domain"
+    }
+  }
+}

@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AdaptiveScan — Smarter brain MRI support. Built around people.</title>
+<meta name="description" content="AdaptiveScan helps healthcare teams turn brain MRI analysis into a clearer, faster and more connected clinical workflow. A graduation project by TechTens.">
+<meta name="theme-color" content="#0B2038">
+<link rel="icon" href="/favicon.png" type="image/png">
+<meta property="og:type" content="website">
+<meta property="og:title" content="AdaptiveScan — Smarter brain MRI support. Built around people.">
+<meta property="og:description" content="From an MRI scan to a connected clinical workflow. Analysis, verification, reporting and case records in one process — with the clinician in control.">
+<meta property="og:image" content="/img/adaptivescan-mark.png">
+<meta name="twitter:card" content="summary_large_image">
+
+</head>
+<body>
+
+<a class="skip" href="#main">Skip to content</a>
+
+<!-- ══════════════════════════ HEADER ══════════════════════════ -->
+<header class="hdr" id="hdr">
+  <div class="wrap hdr__in">
+    <a class="brand" href="#top" aria-label="AdaptiveScan — back to top">
+      <span class="brand__tile"><img src="/img/adaptivescan-mark.png" alt="" width="34" height="34"></span>
+      <span class="brand__name">AdaptiveScan</span>
+    </a>
+
+    <button class="burger" id="burger" aria-expanded="false" aria-controls="nav" aria-label="Open menu">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M2 5h16M2 10h16M2 15h16" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+    </button>
+
+    <nav class="nav" id="nav" aria-label="Main">
+      <ul class="nav__list">
+        <li><a href="#workflow">How it works</a></li>
+        <li><a href="#product">Product</a></li>
+        <li><a href="#demos">Demos</a></li>
+        <li><a href="#research">Research</a></li>
+        <li><a href="#team">Team</a></li>
+        <li><a href="#explore">Explore</a></li>
+      </ul>
+      <a class="btn btn--accent btn--sm" href="https://brain-tumor-detection-b3zyyxbacegvonwnh2mk8k.streamlit.app/" target="_blank" rel="noopener">Launch app</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+<span id="top"></span>
+
+<!-- ══════════════════════════ HERO ══════════════════════════ -->
+<section class="hero">
+  <div class="wrap hero__grid">
+
+    <div>
+      <p class="hero__eyebrow">Graduation project · 2026 · Powered by TechTens</p>
+
+      <h1>AdaptiveScan</h1>
+
+      <p class="hero__head">Smarter brain MRI support. Built around people.</p>
+
+      <p class="hero__lede">AdaptiveScan helps healthcare teams turn brain MRI analysis into a clearer, faster, and more connected clinical workflow.</p>
+      <p class="hero__lede">Our mission is to support hospitals and patients by reducing avoidable workflow delays, strengthening clinical review, and keeping expert knowledge useful beyond a single case.</p>
+
+      <p class="hero__stamp">Built for hospitals. Designed around clinicians. Created for patients.</p>
+
+      <div class="btnrow">
+        <a class="btn btn--primary" href="https://brain-tumor-detection-b3zyyxbacegvonwnh2mk8k.streamlit.app/" target="_blank" rel="noopener">
+          View live app
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M5 2h7v7M12 2 4 10M9 12H2V5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </a>
+        <a class="btn btn--ghost" href="#demos">
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M3 1.8v10.4L12 7 3 1.8Z" fill="currentColor"/></svg>
+          Watch demo
+        </a>
+        <a class="btn btn--ghost" href="#research">Read our research</a>
+      </div>
+
+      <p class="hero__note">
+        <svg width="15" height="15" viewBox="0 0 15 15" fill="none" aria-hidden="true"><circle cx="7.5" cy="7.5" r="6.6" stroke="currentColor" stroke-width="1.2"/><path d="M7.5 4.2v.1M7.5 6.6v4.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <span>AdaptiveScan is a research and educational framework, not a certified medical device. Every output requires confirmation by a qualified clinician.</span>
+      </p>
+    </div>
+
+    <!-- Specimen plate: a real MRI slice from the public benchmark the system is
+         evaluated on. Presented as a labelled plate, never as application output. -->
+    <figure class="plate" style="margin:0">
+      <figcaption class="plate__bar">
+        <span>Specimen plate</span>
+        <span><b>T1 · coronal</b></span>
+      </figcaption>
+      <div class="plate__img">
+        <img src="/img/mri-meningioma.jpg" alt="Coronal T1-weighted brain MRI slice showing a well-defined extra-axial lesion in the right frontal region." width="520" height="520" fetchpriority="high" decoding="async">
+        <svg class="plate__ticks" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          <g stroke="#3FA9B8" stroke-width="0.35" opacity="0.85" fill="none">
+            <path d="M4 4h9M4 4v9M96 4h-9M96 4v9M4 96h9M4 96v-9M96 96h-9M96 96v-9"/>
+          </g>
+        </svg>
+      </div>
+      <figcaption class="plate__cap">
+        <b>Brain MRI slice</b> — public benchmark corpus. AdaptiveScan reads one slice at a time and returns a category, evidence, a boundary, and a report for a clinician to confirm.
+      </figcaption>
+    </figure>
+
+  </div>
+</section>
+
+<!-- ══════════════════════════ TECHTENS ══════════════════════════ -->
+<section class="band band--tight band--mist techtens" id="techtens">
+  <div class="wrap techtens__in rv">
+    <div class="sixdots" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+    <div>
+      <h2>Powered by TechTens</h2>
+      <p class="techtens__sub">Six engineers. One shared mission.</p>
+      <p class="body">We combined AI, medical imaging, software engineering, data systems, and human-centered design to create one connected solution.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════ TEAM ══════════════════════════ -->
+<section class="band" id="team">
+  <div class="wrap">
+    <div class="shead rv">
+      <span class="shead__label">The team</span>
+      <h2>Our team</h2>
+    </div>
+
+    <ul class="grid team rv" id="team-grid"><!-- rendered from data in main.js --></ul>
+  </div>
+</section>
+
+<!-- ══════════════════════════ SUPERVISION ══════════════════════════ -->
+<section class="band band--mist" id="supervision">
+  <div class="wrap">
+    <div class="shead rv">
+      <span class="shead__label">Academic supervision</span>
+      <h2>Under the supervision of</h2>
+    </div>
+
+    <div class="sup rv">
+      <article class="sup__card">
+        <span class="sup__crest"><img src="/img/mtc-crest.jpg" alt="" width="58" height="58" loading="lazy" decoding="async"></span>
+        <div>
+          <span class="sup__rank">Supervisor</span>
+          <h3>Dr. Gouda Ismail Salama</h3>
+          <p class="sup__aff">Department of Computer Engineering and Artificial Intelligence, Military Technical College (MTC), Cairo, Egypt.</p>
+        </div>
+      </article>
+
+      <article class="sup__card">
+        <span class="sup__crest"><img src="/img/mtc-crest.jpg" alt="" width="58" height="58" loading="lazy" decoding="async"></span>
+        <div>
+          <span class="sup__rank">Co-supervisor</span>
+          <h3>Capt. Eng. Omar Mamdoh</h3>
+          <p class="sup__aff">Department of Computer Engineering and Artificial Intelligence, Military Technical College (MTC), Cairo, Egypt.</p>
+        </div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════ WORKFLOW (signature) ══════════════════════════ -->
+<section class="band" id="workflow">
+  <div class="wrap">
+    <div class="shead rv">
+      <span class="shead__label">Why AdaptiveScan exists</span>
+      <h2>From an MRI scan to a connected clinical workflow</h2>
+      <p>Brain MRI analysis involves more than making a prediction. Clinicians also need localization, evidence, verification, reporting, and reliable case records. AdaptiveScan connects these steps while keeping the clinician in control.</p>
+    </div>
+
+    <div class="spine rv">
+      <div class="spine__fig" id="spine">
+        <svg viewBox="0 0 1120 372" role="img" aria-labelledby="spine-t spine-d">
+          <title id="spine-t">The AdaptiveScan workflow</title>
+          <desc id="spine-d">An MRI scan enters the system. Two independent pathways run in parallel — classification with visual evidence, and lesion localization — with no shared path between them. Both results reach the clinician, who verifies them. The verified case becomes a report and then a structured case record.</desc>
+
+          <defs>
+            <marker id="ar-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M0 0.6 L10 5 L0 9.4 Z" fill="#14314F"/>
+            </marker>
+            <marker id="ar-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M0 0.6 L10 5 L0 9.4 Z" fill="#157F8C"/>
+            </marker>
+            <marker id="ar-grn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M0 0.6 L10 5 L0 9.4 Z" fill="#2E7D5B"/>
+            </marker>
+          </defs>
+
+          <g font-family="IBM Plex Sans, system-ui, sans-serif">
+
+            <!-- connectors -->
+            <g fill="none" stroke-linecap="round">
+              <path class="draw" style="--len:200" d="M148 186 C182 186 182 96 214 96" stroke="#14314F" stroke-width="2" marker-end="url(#ar-ink)"/>
+              <path class="draw" style="--len:200" d="M148 186 C182 186 182 276 214 276" stroke="#157F8C" stroke-width="2" marker-end="url(#ar-teal)"/>
+              <path class="draw" style="--len:200" d="M452 96 C492 96 492 186 524 186" stroke="#14314F" stroke-width="2" marker-end="url(#ar-ink)"/>
+              <path class="draw" style="--len:200" d="M452 276 C492 276 492 186 524 186" stroke="#157F8C" stroke-width="2" marker-end="url(#ar-teal)"/>
+              <path class="draw" style="--len:70"  d="M716 186 H768" stroke="#2E7D5B" stroke-width="2" marker-end="url(#ar-grn)"/>
+              <path class="draw" style="--len:70"  d="M922 186 H968" stroke="#2E7D5B" stroke-width="2" marker-end="url(#ar-grn)"/>
+            </g>
+
+            <!-- the decoupling gap: the negative space is the product -->
+            <g class="pop" style="animation-delay:.75s">
+              <path d="M333 148 V228" stroke="#B0722A" stroke-width="1.6" stroke-dasharray="4 5" fill="none"/>
+              <rect x="252" y="174" width="164" height="26" rx="3" fill="#F7EFE3" stroke="#E0CBAA"/>
+              <text x="334" y="191" text-anchor="middle" font-size="12.5" font-weight="500" fill="#8B5A1E">no shared path</text>
+            </g>
+
+            <!-- 01 MRI -->
+            <g class="pop">
+              <rect x="16" y="150" width="132" height="72" rx="11" fill="#EEF2F5" stroke="#C9D6DF" stroke-width="1.4"/>
+              <text x="82" y="182" text-anchor="middle" font-size="15" font-weight="600" fill="#0B2038">MRI scan</text>
+              <text x="82" y="201" text-anchor="middle" font-size="12" fill="#75899A">one slice in</text>
+            </g>
+
+            <!-- 02a Pathway A -->
+            <g class="pop" style="animation-delay:.15s">
+              <rect x="214" y="56" width="238" height="80" rx="11" fill="#F4F7FA" stroke="#14314F" stroke-width="1.6"/>
+              <text x="230" y="82" font-size="10.5" font-weight="500" font-family="IBM Plex Mono, monospace" letter-spacing="1.6" fill="#14314F">PATHWAY A</text>
+              <text x="230" y="105" font-size="15" font-weight="600" fill="#0B2038">Classification</text>
+              <text x="230" y="124" font-size="12" fill="#75899A">category + visual evidence</text>
+            </g>
+
+            <!-- 02b Pathway B -->
+            <g class="pop" style="animation-delay:.25s">
+              <rect x="214" y="240" width="238" height="80" rx="11" fill="#F1F8F9" stroke="#157F8C" stroke-width="1.6"/>
+              <text x="230" y="266" font-size="10.5" font-weight="500" font-family="IBM Plex Mono, monospace" letter-spacing="1.6" fill="#0D5E6A">PATHWAY B</text>
+              <text x="230" y="289" font-size="15" font-weight="600" fill="#0B2038">Localization</text>
+              <text x="230" y="308" font-size="12" fill="#75899A">an independent lesion boundary</text>
+            </g>
+
+            <!-- 03 clinician -->
+            <g class="pop" style="animation-delay:.45s">
+              <rect x="524" y="146" width="192" height="80" rx="11" fill="#E7F1EC" stroke="#2E7D5B" stroke-width="1.8"/>
+              <text x="544" y="172" font-size="10.5" font-weight="500" font-family="IBM Plex Mono, monospace" letter-spacing="1.6" fill="#2E7D5B">IN CONTROL</text>
+              <text x="544" y="195" font-size="15" font-weight="600" fill="#0B2038">Clinician verification</text>
+              <text x="544" y="214" font-size="12" fill="#75899A">confirm, or redraw the boundary</text>
+            </g>
+
+            <!-- 04 report -->
+            <g class="pop" style="animation-delay:.6s">
+              <rect x="768" y="150" width="154" height="72" rx="11" fill="#FFFFFF" stroke="#C9D6DF" stroke-width="1.4"/>
+              <text x="845" y="182" text-anchor="middle" font-size="15" font-weight="600" fill="#0B2038">Report</text>
+              <text x="845" y="201" text-anchor="middle" font-size="12" fill="#75899A">structured, exportable</text>
+            </g>
+
+            <!-- 05 case history -->
+            <g class="pop" style="animation-delay:.7s">
+              <rect x="968" y="150" width="140" height="72" rx="11" fill="#0B2038"/>
+              <text x="1038" y="180" text-anchor="middle" font-size="14.5" font-weight="600" fill="#FFFFFF">Case history</text>
+              <text x="1038" y="199" text-anchor="middle" font-size="12" fill="#8FB8D4">kept for next time</text>
+            </g>
+
+            <!-- stage rail: the order genuinely carries information -->
+            <g font-family="IBM Plex Mono, monospace" font-size="10.5" font-weight="500" letter-spacing="1.4" fill="#9AAAB7" class="pop" style="animation-delay:.9s">
+              <path d="M16 350 H1108" stroke="#E9EEF2" stroke-width="1"/>
+              <text x="16" y="366">01 · SCAN</text>
+              <text x="214" y="366">02 · ANALYSIS</text>
+              <text x="524" y="366">03 · VERIFICATION</text>
+              <text x="768" y="366">04 · REPORT</text>
+              <text x="968" y="366">05 · RECORD</text>
+            </g>
+
+          </g>
+        </svg>
+      </div>
+
+      <p class="spine__scrollhint">Scroll the diagram sideways to follow all five stages.</p>
+
+      <div class="spine__legend">
+        <span><i style="background:#14314F"></i> Pathway A — classification and evidence</span>
+        <span><i style="background:#157F8C"></i> Pathway B — independent localization</span>
+        <span><i style="background:#2E7D5B"></i> Clinician-verified output</span>
+        <span><i style="background:#B0722A"></i> Deliberate separation between the two pathways</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════ WHO WE SERVE ══════════════════════════ -->
+<section class="band band--mist" id="who">
+  <div class="wrap">
+    <div class="shead rv">
+      <span class="shead__label">Who we serve</span>
+      <h2>Two audiences, one workflow</h2>
+    </div>
+
+    <div class="grid grid--2 rv">
+
+      <article class="card serve serve--inst">
+        <span class="serve__tag">For healthcare institutions</span>
+        <h3>Healthcare institutions</h3>
+        <ul>
+          <li><svg width="15" height="15" viewBox="0 0 15 15" fill="none" aria-hidden="true"><path d="M2.5 7.8 6 11.2l6.5-7.4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>A connected workflow instead of separate, disconnected tools</span></li>
+          <li><svg width="15" height="15" viewBox="0 0 15 15" fill="none" aria-hidden="true"><path d="M2.5 7.8 6 11.2l6.5-7.4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Structured case records that stay readable long after the review</span></li>
+          <li><svg width="15" height="15" viewBox="0 0 15 15" fill="none" aria-hidden="true"><path d="M2.5 7.8 6 11.2l6.5-7.4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Clinician verification recorded as part of the case, not alongside it</span></li>
+          <li><svg width="15" height="15" viewBox="0 0 15 15" fill="none" aria-hidden="true"><path d="M2.5 7.8 6 11.2l6.5-7.4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Reporting support that turns a finished review into a shareable document</span></li>
+          <li><svg width="15" height="15" viewBox="0 0 15 15" fill="none" aria-hidden="true"><path d="M2.5 7.8 6 11.2l6.5-7.4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Expert feedback that is preserved and reusable rather than discarded</span></li>
+        </ul>
+        <p class="serve__close">Turn separate analysis steps into one traceable workflow.</p>
+      </article>
+
+      <article class="card serve serve--pat">
+        <span class="serve__tag">For patients and families</span>
+        <h3>Patients</h3>
+        <ul>
+          <li><svg width="15" height="15" viewBox="0 0 15 15" fill="none" aria-hidden="true"><path d="M2.5 7.8 6 11.2l6.5-7.4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>AI assistance that a clinician supervises at every step</span></li>
+          <li><svg width="15" height="15" viewBox="0 0 15 15" fill="none" aria-hidden="true"><path d="M2.5 7.8 6 11.2l6.5-7.4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Reports written in a consistent, structured form</span></li>
+          <li><svg width="15" height="15" viewBox="0 0 15 15" fill="none" aria-hidden="true"><path d="M2.5 7.8 6 11.2l6.5-7.4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Case information that stays connected from one visit to the next</span></li>
+          <li><svg width="15" height="15" viewBox="0 0 15 15" fill="none" aria-hidden="true"><path d="M2.5 7.8 6 11.2l6.5-7.4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>A clearer review process behind the scenes, for the people reading your scan</span></li>
+        </ul>
+        <p class="serve__close">Technology that supports the clinical team without replacing clinical judgment.</p>
+      </article>
+
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════ DIFFERENTIATORS ══════════════════════════ -->
+<section class="band" id="different">
+  <div class="wrap">
+    <div class="shead rv">
+      <span class="shead__label">What makes it different</span>
+      <h2>What makes AdaptiveScan different</h2>
+    </div>
+
+    <div class="grid grid--4 rv">
+
+      <article class="card diff">
+        <span class="diff__mark" aria-hidden="true">
+          <svg width="26" height="26" viewBox="0 0 26 26" fill="none"><path d="M3 13h6M17 13h6M13 3v6M13 17v6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><rect x="9" y="9" width="8" height="8" rx="2.2" stroke="currentColor" stroke-width="1.8"/></svg>
+        </span>
+        <h3>Connected workflow</h3>
+        <p>Analysis, verification, reporting, and records in one process.</p>
+      </article>
+
+      <article class="card diff">
+        <span class="diff__mark" aria-hidden="true">
+          <svg width="26" height="26" viewBox="0 0 26 26" fill="none"><path d="M13 3.2 4 6.8v6.1c0 5 3.8 8.3 9 9.9 5.2-1.6 9-4.9 9-9.9V6.8L13 3.2Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9.6 13.1 12 15.5l4.6-4.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+        <h3>Clinician in control</h3>
+        <p>AI outputs can be reviewed and corrected.</p>
+      </article>
+
+      <article class="card diff">
+        <span class="diff__mark" aria-hidden="true">
+          <svg width="26" height="26" viewBox="0 0 26 26" fill="none"><path d="M4 7h7v12H4zM15 7h7v12h-7z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M13 4.5v17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="2.5 3"/></svg>
+        </span>
+        <h3>Independent evidence</h3>
+        <p>Classification and localization are not forced through one dependent attention path.</p>
+      </article>
+
+      <article class="card diff">
+        <span class="diff__mark" aria-hidden="true">
+          <svg width="26" height="26" viewBox="0 0 26 26" fill="none"><path d="M21.5 13a8.5 8.5 0 1 1-2.6-6.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M21.8 3.6v4.2h-4.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="13" cy="13" r="2.4" fill="currentColor"/></svg>
+        </span>
+        <h3>Adaptive feedback</h3>
+        <p>Verified corrections are preserved and can support future refinement.</p>
+      </article>
+
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════ PRODUCT ══════════════════════════ -->
+<section class="band band--mist" id="product">
+  <div class="wrap">
+    <div class="shead rv">
+      <span class="shead__label">Product experience</span>
+      <h2>Inside AdaptiveScan</h2>
+      <p>Every image below comes from the AdaptiveScan project itself — the architecture it was built to, the corpus it was evaluated on, and the results it reported. Select any panel to enlarge it.</p>
+    </div>
+
+    <div class="gal rv" id="gallery"><!-- rendered from data in main.js --></div>
+
+    <div class="rv" style="margin-top:var(--s8)">
+      <h3 style="font-size:var(--t-h3);margin-bottom:var(--s3)">The application workflow</h3>
+      <p style="max-width:var(--measure);margin-bottom:var(--s5)">These are the steps a clinician moves through inside the deployed application, in order.</p>
+
+      <div class="chips" id="chips"><!-- rendered from data in main.js --></div>
+
+      <div class="notice" style="margin-top:var(--s5)">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="7" stroke="currentColor" stroke-width="1.3"/><path d="M8 4.4v.1M8 7v4.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        <span><b>Application screenshots not yet supplied.</b> Nothing here is a mock-up: rather than draw a fake interface, these steps are listed as text until real captures exist. Drop the eight PNGs into <code>public/screens/</code> using the filenames in <code>SHOWCASE_CONTENT.md</code> and they replace this list automatically.</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════ DEMOS ══════════════════════════ -->
+<section class="band band--ink" id="demos">
+  <div class="wrap">
+    <div class="shead rv">
+      <span class="shead__label">Recorded walkthroughs</span>
+      <h2>See AdaptiveScan in action</h2>
+      <p>Two recorded cases from the running application — one where the system succeeds on its own, and one where the clinician takes over. Both slots are live; the recordings drop straight in.</p>
+    </div>
+
+    <div class="demos rv" id="demos-grid"><!-- rendered from data in main.js --></div>
+  </div>
+</section>
+
+<!-- ══════════════════════════ RESEARCH ══════════════════════════ -->
+<section class="band" id="research">
+  <div class="wrap">
+    <div class="shead rv">
+      <span class="shead__label">Peer-reviewable work</span>
+      <h2>Our research</h2>
+    </div>
+
+    <div class="paper rv">
+
+      <article class="paper__card">
+        <span class="paper__status">
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2.5 1.5h5L9.5 3.6V10.5h-7z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M4.3 6.2h3.4M4.3 8.1h2.4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
+          Manuscript · prepared for double-blind review
+        </span>
+
+        <h3 class="paper__title">ActiveClinician: Adaptive Human-in-the-Loop Refinement and Localization for Brain Tumor MRI Classification</h3>
+
+        <p class="paper__authors">
+          <b>Rahma Ahmed Hussien · Habbiba Emam · Nouran Anwar</b>
+          <em>Faculty of Computer and Artificial Intelligence · Digilians Initiative / MCIT · Cairo, Egypt</em>
+          <br>
+          <b>Omar Mamdoh · Gouda I. Salama</b>
+          <em>Department of Computer Engineering and AI · Military Technical College (MTC) · Cairo, Egypt</em>
+        </p>
+
+        <p class="paper__sum">The paper introduces <b>ActiveClinician</b>, a framework that severs the dependency between tumour classification and lesion localization — a failure mode the authors name the <em>attention cascade</em> — and keeps every clinician correction as a validated annotation the system can learn from later. Boundaries are prompted from anatomy and image intensity rather than from classifier attention, and a label-noise audit repairs a contaminated subset of the training data before the model is trained.</p>
+
+        <div class="btnrow">
+          <a class="btn btn--primary" href="/paper/ActiveClinician.pdf" target="_blank" rel="noopener">
+            View paper
+            <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M5 2h7v7M12 2 4 10M9 12H2V5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </a>
+          <a class="btn btn--ghost" href="/paper/ActiveClinician.pdf" download="ActiveClinician.pdf">
+            <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M7 1.6v8M3.6 6.4 7 9.8l3.4-3.4M2 12.4h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            Download PDF
+          </a>
+        </div>
+
+      </article>
+
+      <aside>
+        <article class="card" style="align-items:center;text-align:center;gap:var(--s4)">
+          <h3 style="font-size:1.0625rem">Scan for the paper</h3>
+          <p style="font-size:0.8438rem;color:var(--mute)">Opens the full PDF on this site.</p>
+          <div class="qrc__code" style="max-width:190px">
+            <img src="/qr/qr-paper.svg" alt="QR code linking to the ActiveClinician research paper PDF" width="190" height="190" loading="lazy" decoding="async">
+          </div>
+          <a class="btn btn--ghost btn--sm" style="width:100%" href="/paper/ActiveClinician.pdf" target="_blank" rel="noopener">Read paper</a>
+        </article>
+
+        <article class="card" style="gap:var(--s4)">
+          <h3 style="font-size:1.0625rem">Reported figures</h3>
+          <div class="metrics">
+            <div class="metric"><b>94.9%</b><span>TEST ACCURACY</span></div>
+            <div class="metric"><b>0.949</b><span>MACRO F1</span></div>
+            <div class="metric"><b>0.986</b><span>MACRO AUC</span></div>
+            <div class="metric"><b>0.88</b><span>MEAN DICE</span></div>
+          </div>
+          <p class="metrics__src">As reported in the manuscript abstract, on a balanced four-class MRI benchmark. Five-fold cross-validation on raw data gives 92.75% ± 0.61%. Mean pre-correction Dice rises from 0.81 to 0.88 with context-bounded prompting. No venue, DOI, or acceptance is claimed.</p>
+        </article>
+      </aside>
+
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════ CODE + APP ══════════════════════════ -->
+<section class="band band--mist" id="explore-resources">
+  <div class="wrap">
+    <div class="res rv">
+
+      <article class="res__card res__card--code">
+        <div class="res__head">
+          <div>
+            <h2>Explore the code</h2>
+          </div>
+          <span class="res__qr"><img src="/qr/qr-github.svg" alt="QR code linking to the AdaptiveScan GitHub repository" width="92" height="92" loading="lazy" decoding="async"></span>
+        </div>
+        <p style="color:#B7CBDA">Explore the AdaptiveScan source code, architecture, experiments, and implementation.</p>
+        <p class="res__url">github.com/rahmahussen562-bot/brain-tumor-detection</p>
+        <div class="btnrow" style="margin-top:auto">
+          <a class="btn btn--onink" href="https://github.com/rahmahussen562-bot/brain-tumor-detection" target="_blank" rel="noopener">
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38l-.01-1.34c-2.23.48-2.7-1.07-2.7-1.07-.36-.93-.89-1.18-.89-1.18-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.72 1.23 1.88.87 2.34.67.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.01.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.03 2.2-.82 2.2-.82.44 1.11.16 1.92.08 2.12.51.56.82 1.28.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48l-.01 2.2c0 .21.14.46.55.38A8 8 0 0 0 8 0Z"/></svg>
+            Open GitHub
+          </a>
+          <a class="btn btn--onink" href="#explore">Scan QR</a>
+        </div>
+      </article>
+
+      <article class="res__card res__card--app" id="live-app">
+        <div class="res__head">
+          <div>
+            <h2>Try AdaptiveScan</h2>
+          </div>
+          <span class="res__qr"><img src="/qr/qr-app.svg" alt="QR code linking to the live AdaptiveScan application" width="92" height="92" loading="lazy" decoding="async"></span>
+        </div>
+        <p>Explore the deployed AdaptiveScan interface and experience the workflow directly.</p>
+        <p class="res__url">brain-tumor-detection-b3zyyxbacegvonwnh2mk8k.streamlit.app</p>
+        <div class="btnrow" style="margin-top:auto">
+          <a class="btn btn--accent" href="https://brain-tumor-detection-b3zyyxbacegvonwnh2mk8k.streamlit.app/" target="_blank" rel="noopener">
+            Launch app
+            <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M5 2h7v7M12 2 4 10M9 12H2V5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </a>
+          <a class="btn btn--ghost" href="#explore">Scan QR</a>
+        </div>
+      </article>
+
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════ QR HUB ══════════════════════════ -->
+<section class="band" id="explore">
+  <div class="wrap">
+    <div class="shead rv">
+      <span class="shead__label">Take it with you</span>
+      <h2>Explore AdaptiveScan</h2>
+      <p>Point a phone camera at any code, or use the button underneath.</p>
+    </div>
+
+    <div class="qrs rv" id="qr-hub"><!-- rendered from data in main.js --></div>
+  </div>
+</section>
+
+<!-- ══════════════════════════ CLOSING ══════════════════════════ -->
+<section class="band band--ink close">
+  <div class="wrap wrap--narrow rv">
+    <img class="close__logo" src="/img/adaptivescan-mark.png" alt="AdaptiveScan" width="146" height="146" loading="lazy" decoding="async">
+    <h2>AdaptiveScan</h2>
+    <p class="close__msg">Built to support better clinical workflows — from MRI analysis to verified insight.</p>
+    <p class="close__by">Powered by TechTens</p>
+    <div class="btnrow">
+      <a class="btn btn--accent" href="https://brain-tumor-detection-b3zyyxbacegvonwnh2mk8k.streamlit.app/" target="_blank" rel="noopener">Launch app</a>
+      <a class="btn btn--onink" href="/paper/ActiveClinician.pdf" target="_blank" rel="noopener">Read research</a>
+      <a class="btn btn--onink" href="https://github.com/rahmahussen562-bot/brain-tumor-detection" target="_blank" rel="noopener">Explore GitHub</a>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<!-- ══════════════════════════ FOOTER ══════════════════════════ -->
+<footer class="ftr">
+  <div class="wrap ftr__in">
+    <div>
+      <div class="ftr__brand">
+        <span class="brand__tile"><img src="/img/adaptivescan-mark.png" alt="" width="34" height="34" loading="lazy" decoding="async"></span>
+        <span class="brand__name">AdaptiveScan</span>
+      </div>
+      <p class="ftr__meta">
+        <b>Powered by TechTens</b><br>
+        Graduation Project — 2026<br>
+        Supervised at the Military Technical College, Cairo.
+      </p>
+    </div>
+
+    <nav class="ftr__links" aria-label="Footer">
+      <a href="https://brain-tumor-detection-b3zyyxbacegvonwnh2mk8k.streamlit.app/" target="_blank" rel="noopener">App</a>
+      <a href="/paper/ActiveClinician.pdf" target="_blank" rel="noopener">Research</a>
+      <a href="https://github.com/rahmahussen562-bot/brain-tumor-detection" target="_blank" rel="noopener">GitHub</a>
+      <a href="#demos">Demos</a>
+      <a href="#team">Team</a>
+    </nav>
+  </div>
+
+  <div class="wrap">
+    <p class="ftr__legal">
+      AdaptiveScan is a research and educational framework and is not a certified medical device. It must not be used for clinical diagnosis. All predictions, boundaries, and reports require confirmation by a qualified clinician. MRI images shown on this page are drawn from a public research benchmark and do not identify any patient.
+    </p>
+  </div>
+</footer>
+
+<!-- ══════════════════════════ LIGHTBOX ══════════════════════════ -->
+<div class="lb" id="lb" role="dialog" aria-modal="true" aria-labelledby="lb-title" hidden>
+  <button class="lb__close" id="lb-close" aria-label="Close">
+    <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M4 4l10 10M14 4L4 14" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
+  </button>
+  <div class="lb__inner">
+    <div class="lb__img"><img id="lb-img" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt=""></div>
+    <div class="lb__meta">
+      <h3 id="lb-title"></h3>
+      <p id="lb-cap"></p>
+      <div class="lb__nav" style="margin-top:var(--s4)">
+        <button class="btn btn--onink btn--sm" id="lb-prev">← Previous</button>
+        <button class="btn btn--onink btn--sm" id="lb-next">Next →</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
